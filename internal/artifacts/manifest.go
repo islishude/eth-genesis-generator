@@ -20,7 +20,10 @@ type Manifest struct {
 	// GenesisTime is the Unix timestamp used by both layers.
 	GenesisTime uint64 `json:"genesis_time"`
 	// ExecutionGenesisHash is the geth block hash for execution/genesis.json.
-	ExecutionGenesisHash string `json:"execution_genesis_hash"`
+	ExecutionGenesisHash  string `json:"execution_genesis_hash"`
+	GenesisValidatorsRoot string `json:"genesis_validators_root"`
+	// GenesisForkVersion is the phase0 network version served by the Beacon genesis API.
+	GenesisForkVersion string `json:"genesis_fork_version"`
 	// StateVersion is the beacon state version reported by eth-beacon-genesis.
 	StateVersion string `json:"state_version"`
 	// ValidatorCount is the number of validators in consensus/genesis.ssz.

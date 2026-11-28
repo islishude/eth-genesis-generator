@@ -15,7 +15,7 @@ settings, and client versions for real multi-node networks.
 ## Generate Artifacts
 
 ```bash
-ethgen init --out ./devnet
+ethgen init --out ./devnet --execution-contracts system
 # Optional: edit ./devnet/genesis.yaml before generating.
 ethgen generate \
   --config ./devnet/genesis.yaml \
@@ -26,6 +26,7 @@ The generated directory contains:
 
 - `execution/genesis.json`
 - `consensus/config.yaml`
+- `consensus/deposit_contract_block.txt` (bundled deposit contract deployed at block 0)
 - `consensus/genesis.ssz`
 - `consensus/genesis.json`
 - `validators/mnemonics.yaml`
@@ -40,7 +41,7 @@ test.
 ## Docker Compose: Reth + Lighthouse
 
 Run initialization once from the repository root with a fresh `./devnet`.
-The `genesis` service builds the generator and runs `all --out /devnet/artifacts`,
+The `genesis` service builds the generator and runs `all --out /devnet/artifacts --execution-contracts system`,
 placing `genesis.yaml`, the manifest, and client artifacts together.
 Reth initialization and Lighthouse validator import prepare `./devnet/runtime`.
 
@@ -66,6 +67,17 @@ To stop the nodes:
 ```bash
 docker compose -f example/docker-compose.yml down
 ```
+
+### Smoke tests
+
+Run `bash example/smoke-test.sh` for the first post-genesis execution block.
+Run `bash example/smoke-test.sh --finalized` to also compare the manifest with
+EL block 0 and the Beacon genesis API, then wait up to 15 minutes for a
+non-optimistic finalized Beacon block whose payload matches the canonical Reth
+block at the same height. This mode uses four-second slots with the mainnet
+preset. Both commands use a fresh temporary network and accept `--no-build`
+to reuse the local generator image. Stop the example nodes first to free ports
+8545 and 5052.
 
 ## Shared Local Setup
 
@@ -175,26 +187,16 @@ beacon-chain \
 ```
 
 The `--interop-eth1data-votes` flag is useful for this generator's v1 model,
-where the genesis state is pre-filled with validators and the deposit contract
-bytecode is not predeployed.
+where the genesis state is pre-filled with validators.
 
 ## Beacon Node: Lighthouse
 
-Lighthouse reads custom network metadata from a testnet directory. Create one
-from the generated consensus files:
+With the bundled deposit contract deployed at genesis, use the generated
+consensus directory directly for the beacon node and validator commands.
 
 ```bash
-export LIGHTHOUSE_TESTNET="$RUNDIR/lighthouse-testnet"
-
-mkdir -p "$LIGHTHOUSE_TESTNET"
-cp "$ARTIFACTS/consensus/config.yaml" "$LIGHTHOUSE_TESTNET/config.yaml"
-cp "$ARTIFACTS/consensus/genesis.ssz" "$LIGHTHOUSE_TESTNET/genesis.ssz"
-printf "0\n" > "$LIGHTHOUSE_TESTNET/deposit_contract_block.txt"
+export LIGHTHOUSE_TESTNET="$ARTIFACTS/consensus"
 ```
-
-The deploy block is set to `0` for this generator's pre-filled devnet genesis.
-If you deploy and use a real deposit contract, replace it with that deployment
-block.
 
 Start Lighthouse against the execution client's Engine API:
 

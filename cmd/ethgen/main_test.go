@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +19,7 @@ import (
 func TestAllMatchesTwoStepGenesis(t *testing.T) {
 	one, two := t.TempDir(), t.TempDir()
 	flags := []string{"--chain-id", "12345", "--genesis-time", "1700000100", "--validator-count", "1", "--mnemonic", "legal winner thank year wave sausage worth useful legal winner thank yellow"}
+	flags = append(flags, "--consensus-param", "SLOT_DURATION_MS=08000", "--consensus-param", "ETH1_FOLLOW_DISTANCE=0")
 	for _, args := range [][]string{
 		append([]string{"all", "--out", one}, flags...),
 		append([]string{"init", "--out", two}, flags...),
@@ -34,9 +36,18 @@ func TestAllMatchesTwoStepGenesis(t *testing.T) {
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("config mode = %v", info.Mode().Perm())
 	}
+	for _, dir := range []string{one, two} {
+		overrides := readInitConfig(t, dir).Consensus.Params
+		if !maps.Equal(overrides, appconfig.ConsensusParams{"SLOT_DURATION_MS": 8000, "ETH1_FOLLOW_DISTANCE": 0}) {
+			t.Fatalf("template overrides = %v", overrides)
+		}
+	}
 	got, want := readManifest(t, one), readManifest(t, two)
 	if got.ChainID != 12345 || got.ExecutionGenesisHash == "" || got.ExecutionGenesisHash != want.ExecutionGenesisHash {
 		t.Fatal("unexpected chain ID or execution genesis hash")
+	}
+	if got.ArtifactHashes["consensus/config.yaml"] == "" || got.ArtifactHashes["consensus/config.yaml"] != want.ArtifactHashes["consensus/config.yaml"] {
+		t.Fatal("Beacon configs differ")
 	}
 	readSSZ := func(dir string) []byte {
 		data, err := os.ReadFile(filepath.Join(dir, "consensus", "genesis.ssz"))
@@ -336,6 +347,15 @@ func TestRunInitOverwriteProtection(t *testing.T) {
 		t.Fatalf("file was overwritten: %q", string(data))
 	}
 
+	code, _, stderr = runCLI("init", "--out", outDir, "--force", "--consensus-param", "SECONDS_PER_SLOT=4", "--consensus-param", "SECONDS_PER_SLOT=5")
+	if code == 0 || !strings.Contains(stderr, "duplicate consensus.params.SECONDS_PER_SLOT") {
+		t.Fatalf("duplicate override: %d %s", code, stderr)
+	}
+	data, err = os.ReadFile(configPath)
+	if err != nil || string(data) != "original\n" {
+		t.Fatalf("invalid override changed template: %q, %v", data, err)
+	}
+
 	code, _, stderr = runCLI("init", "--out", outDir, "--network-name", "forced", "--force")
 	if code != 0 {
 		t.Fatalf("exit code %d, stderr: %s", code, stderr)
@@ -352,6 +372,11 @@ func TestRunInitValidationErrors(t *testing.T) {
 		args       []string
 		wantStderr string
 	}{
+		{
+			name:       "unknown timing preset",
+			args:       []string{"--preset-base", "Minimal", "--consensus-param", "SECONDS_PER_SLOT=4"},
+			wantStderr: "consensus.preset_base",
+		},
 		{
 			name:       "bad fork",
 			args:       []string{"--fork", "notafork"},

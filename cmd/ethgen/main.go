@@ -134,6 +134,7 @@ func configFlags(outUsage string) []cli.Flag {
 			Name:  "prefund",
 			Usage: "prefunded execution account as ADDRESS=AMOUNT; repeatable",
 		},
+		&cli.StringSliceFlag{Name: "consensus-param", Usage: "consensus time parameter as KEY=VALUE; repeatable"},
 		&cli.StringFlag{
 			Name:  "fork",
 			Usage: fmt.Sprintf("consensus fork activated at genesis; supported: %s", joinForks()),
@@ -199,6 +200,18 @@ func writeConfig(ctx *cli.Context, stdout io.Writer, requireEmpty bool) (string,
 	cfg.Consensus.DepositContractAddress = ctx.String("deposit-contract-address")
 	cfg.Consensus.OutputJSON = new(ctx.Bool("output-json"))
 
+	if ctx.IsSet("consensus-param") {
+		cfg.Consensus.Params = make(appconfig.ConsensusParams)
+		for _, entry := range ctx.StringSlice("consensus-param") {
+			name, raw, ok := strings.Cut(entry, "=")
+			if !ok || name == "" {
+				return "", fmt.Errorf("consensus-param %q must be KEY=VALUE", entry)
+			}
+			if err := cfg.Consensus.Params.Add(name, raw); err != nil {
+				return "", err
+			}
+		}
+	}
 	if ctx.IsSet("execution-contracts") {
 		contracts, err := appconfig.ParseExecutionContractProfiles(ctx.String("execution-contracts"))
 		if err != nil {

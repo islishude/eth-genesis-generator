@@ -151,6 +151,14 @@ func RenderInitYAML(c *Config) string {
 	fmt.Fprintln(&b, "consensus:")
 	fmt.Fprintf(&b, "  fork: %s\n", yamlPlainOrQuote(c.Consensus.Fork))
 	fmt.Fprintf(&b, "  preset_base: %s\n", yamlPlainOrQuote(c.Consensus.PresetBase))
+	if len(c.Consensus.Params) > 0 {
+		fmt.Fprintln(&b, "  params:")
+		for _, d := range timeDefaults {
+			if v, ok := c.Consensus.Params[d.name]; ok {
+				fmt.Fprintf(&b, "    %s: %d\n", d.name, v)
+			}
+		}
+	}
 	fmt.Fprintf(&b, "  validator_count: %d\n", c.Consensus.ValidatorCount)
 	fmt.Fprintf(&b, "  validator_balance_gwei: %d\n", c.Consensus.ValidatorBalanceGwei)
 	fmt.Fprintln(&b, "  # Leave empty to generate a new 24-word mnemonic.")

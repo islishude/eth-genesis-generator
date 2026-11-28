@@ -1,16 +1,19 @@
 package execution
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"math/big"
+	"sync"
 
 	_ "embed"
 
 	"slices"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/params"
 
@@ -103,13 +106,27 @@ func addContract(alloc types.GenesisAlloc, registry types.GenesisAlloc, source s
 	return nil
 }
 
-func loadBundledContracts() (types.GenesisAlloc, error) {
+// HasGenesisDepositContract checks the final allocation at the configured
+// address, which can also be prefunded or occupied by a utility contract.
+func HasGenesisDepositContract(genesis *core.Genesis) (bool, error) {
+	code := genesis.Alloc[genesis.Config.DepositContractAddress].Code
+	if len(code) == 0 {
+		return false, nil
+	}
+	registry, err := loadBundledContracts()
+	if err != nil {
+		return false, err
+	}
+	return bytes.Equal(code, registry[common.HexToAddress(appconfig.DefaultDepositContractAddress)].Code), nil
+}
+
+var loadBundledContracts = sync.OnceValues(func() (types.GenesisAlloc, error) {
 	var alloc types.GenesisAlloc
 	if err := json.Unmarshal(bundledContractsJSON, &alloc); err != nil {
 		return nil, fmt.Errorf("parse bundled contracts.json: %w", err)
 	}
 	return alloc, nil
-}
+})
 
 func cloneAccount(account types.Account) types.Account {
 	clone := types.Account{

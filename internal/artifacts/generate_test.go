@@ -1,7 +1,9 @@
 package artifacts
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +12,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/eth-beacon-genesis/beaconconfig"
 	"github.com/ethpandaops/eth-beacon-genesis/beaconutils"
+	"github.com/ethpandaops/go-eth2-client/spec/fulu"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 
 	appconfig "github.com/islishude/eth-genesis-generator/internal/config"
@@ -75,47 +78,146 @@ func TestGenerateArtifacts(t *testing.T) {
 	}
 }
 
-func TestGloasGenesisSSZ(t *testing.T) {
-	for _, preset := range []string{"mainnet", "minimal"} {
-		t.Run(preset, func(t *testing.T) {
-			now := time.Unix(1_700_000_000, 0)
-			var cfg appconfig.Config
-			cfg.ApplyDefaults(now)
-			cfg.Network.GenesisTime = 1_700_000_100
-			cfg.Consensus.Fork = "gloas"
-			cfg.Consensus.ForkVersions = map[string]string{"gloas": "0x07010203"}
-			cfg.Consensus.PresetBase = preset
+func TestGenesisSSZWithCustomTiming(t *testing.T) {
+	for _, fork := range []string{"fulu", "gloas"} {
+		for _, preset := range []string{"mainnet", "minimal"} {
+			t.Run(fork+"/"+preset, func(t *testing.T) {
+				now := time.Unix(1_700_000_000, 0)
+				var cfg appconfig.Config
+				cfg.ApplyDefaults(now)
+				cfg.Network.GenesisTime = 1_700_000_100
+				cfg.Consensus.Fork = fork
+				cfg.Consensus.Params = appconfig.ConsensusParams{"SLOT_DURATION_MS": 4000, "ETH1_FOLLOW_DISTANCE": 0, "MIN_VALIDATOR_WITHDRAWABILITY_DELAY": 512}
+				cfg.Consensus.ForkVersions = map[string]string{"genesis": "0x00112233", "fulu": "0x06010203", "gloas": "0x07010203"}
+				cfg.Consensus.OutputJSON = new(false)
+				cfg.Consensus.PresetBase = preset
+				cfg.Consensus.ValidatorCount = 1
+				cfg.Consensus.Mnemonic = "legal winner thank year wave sausage worth useful legal winner thank yellow"
+				if err := cfg.Validate(); err != nil {
+					t.Fatal(err)
+				}
+				dir := t.TempDir()
+				if err := os.MkdirAll(filepath.Join(dir, "consensus"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "consensus/genesis.json"), []byte("{}"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				manifest, err := Generate(&cfg, dir, now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if manifest.GenesisForkVersion != "0x00112233" {
+					t.Fatalf("genesis fork version = %s", manifest.GenesisForkVersion)
+				}
+				if _, err := os.Stat(filepath.Join(dir, "consensus/genesis.json")); !os.IsNotExist(err) {
+					t.Fatalf("unexpected genesis JSON: %v", err)
+				}
+				if manifest.StateVersion != fork || manifest.ValidatorCount != 1 {
+					t.Fatalf("manifest state version %s, validators %d", manifest.StateVersion, manifest.ValidatorCount)
+				}
+				spec, err := beaconconfig.LoadConfig(filepath.Join(dir, "consensus/config.yaml"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				window := uint64(33280)
+				if preset == "minimal" {
+					window = 528
+				}
+				for key, want := range map[string]uint64{"MIN_EPOCHS_FOR_BLOCK_REQUESTS": window, "SECONDS_PER_SLOT": 4, "SLOT_DURATION_MS": 4000, "ETH1_FOLLOW_DISTANCE": 0} {
+					got, ok := spec.GetUint(key)
+					if !ok || got != want {
+						t.Fatalf("Beacon config %s = %d (present %t), want %d", key, got, ok, want)
+					}
+				}
+				data, err := os.ReadFile(filepath.Join(dir, "consensus/genesis.ssz"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				hash := common.HexToHash(manifest.ExecutionGenesisHash)
+				if fork == "fulu" {
+					var state fulu.BeaconState
+					if err := beaconutils.GetDynSSZ(spec).UnmarshalSSZ(&state, data); err != nil {
+						t.Fatal(err)
+					}
+					if manifest.GenesisValidatorsRoot != common.Hash(state.GenesisValidatorsRoot).Hex() || state.Fork.CurrentVersion != [4]byte{6, 1, 2, 3} {
+						t.Fatal("Fulu genesis identity mismatch")
+					}
+					if common.BytesToHash(state.ETH1Data.BlockHash) != hash {
+						t.Fatalf("Fulu SSZ block hash differs from execution hash %s", hash)
+					}
+					return
+				}
+				var state gloas.BeaconState
+				if err := beaconutils.GetDynSSZ(spec).UnmarshalSSZ(&state, data); err != nil {
+					t.Fatal(err)
+				}
+				if manifest.GenesisValidatorsRoot != common.Hash(state.GenesisValidatorsRoot).Hex() {
+					t.Fatal("Gloas genesis validators root mismatch")
+				}
+				if state.Fork.CurrentVersion != [4]byte{7, 1, 2, 3} || state.Fork.Epoch != 0 || len(state.Validators) != 1 {
+					t.Fatalf("SSZ fork %v, validators %d", state.Fork, len(state.Validators))
+				}
+				if common.BytesToHash(state.ETH1Data.BlockHash) != hash || common.Hash(state.LatestBlockHash) != hash {
+					t.Fatalf("SSZ execution hashes differ from manifest hash %s", hash)
+				}
+			})
+		}
+	}
+}
+
+func TestGenesisDepositBlock(t *testing.T) {
+	const marker = "consensus/deposit_contract_block.txt"
+	now := time.Unix(1700000000, 0)
+	out := t.TempDir()
+	for _, tc := range []struct {
+		name     string
+		profiles []string
+		deployed bool
+	}{
+		{"default", nil, false}, {"system", []string{"system"}, true}, {"none", []string{"none"}, false},
+		{"all", []string{"all"}, true}, {"utils", []string{"utils"}, false}, {"system and utils", []string{"system", "utils"}, true}, {"prefund only", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := appconfig.DefaultInitConfig()
+			cfg.Network.GenesisTime = uint64(now.Unix())
 			cfg.Consensus.ValidatorCount = 1
 			cfg.Consensus.Mnemonic = "legal winner thank year wave sausage worth useful legal winner thank yellow"
+			cfg.Execution.Contracts = tc.profiles
+			if tc.name == "utils" {
+				cfg.Consensus.DepositContractAddress = "0xcA11bde05977b3631167028862bE2a173976CA11"
+			}
+			if tc.name == "all" {
+				cfg.Consensus.DepositContractAddress = "0x0000000000000000000000000000000000001234"
+			}
+			if tc.name == "prefund only" {
+				cfg.Execution.Prefund = map[string]string{cfg.Consensus.DepositContractAddress: "42"}
+			}
 			if err := cfg.Validate(); err != nil {
 				t.Fatal(err)
 			}
-			dir := t.TempDir()
-			manifest, err := Generate(&cfg, dir, now)
+			manifest, err := Generate(cfg, out, now)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if manifest.StateVersion != "gloas" || manifest.ValidatorCount != 1 {
-				t.Fatalf("manifest state version %s, validators %d", manifest.StateVersion, manifest.ValidatorCount)
+			path := filepath.Join(out, marker)
+			data, err := os.ReadFile(path)
+			digest, listed := manifest.ArtifactHashes[marker]
+			if !tc.deployed {
+				if !os.IsNotExist(err) || listed {
+					t.Fatalf("unexpected marker: read error %v, hash listed %t", err, listed)
+				}
+				return
 			}
-			spec, err := beaconconfig.LoadConfig(filepath.Join(dir, "consensus/config.yaml"))
+			if err != nil || string(data) != "0\n" || digest != fmt.Sprintf("%x", sha256.Sum256(data)) {
+				t.Fatalf("marker %q, hash %s, err %v", data, digest, err)
+			}
+			info, err := os.Stat(path)
 			if err != nil {
 				t.Fatal(err)
 			}
-			data, err := os.ReadFile(filepath.Join(dir, "consensus/genesis.ssz"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var state gloas.BeaconState
-			if err := beaconutils.GetDynSSZ(spec).UnmarshalSSZ(&state, data); err != nil {
-				t.Fatal(err)
-			}
-			if state.Fork.CurrentVersion != [4]byte{7, 1, 2, 3} || state.Fork.Epoch != 0 || len(state.Validators) != 1 {
-				t.Fatalf("SSZ fork %v, validators %d", state.Fork, len(state.Validators))
-			}
-			hash := common.HexToHash(manifest.ExecutionGenesisHash)
-			if common.BytesToHash(state.ETH1Data.BlockHash) != hash || common.Hash(state.LatestBlockHash) != hash {
-				t.Fatalf("SSZ execution hashes differ from manifest hash %s", hash)
+			if info.Mode().Perm() != 0o644 {
+				t.Fatalf("mode = %v", info.Mode().Perm())
 			}
 		})
 	}

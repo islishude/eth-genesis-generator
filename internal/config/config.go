@@ -101,6 +101,8 @@ type ConsensusConfig struct {
 	Fork string `yaml:"fork"`
 	// PresetBase selects the consensus preset consumed by eth-beacon-genesis.
 	PresetBase string `yaml:"preset_base"`
+	// Params overrides consensus time parameters by their Beacon config names.
+	Params ConsensusParams `yaml:"params,omitempty"`
 	// ValidatorCount is the number of pre-filled validators to generate.
 	ValidatorCount uint64 `yaml:"validator_count"`
 	// ValidatorBalanceGwei is the initial balance assigned to each validator.
@@ -241,6 +243,9 @@ func (c *Config) Validate() error {
 
 	if _, ok := ForkIndex(c.Consensus.Fork); !ok {
 		return fmt.Errorf("consensus.fork %q is unsupported; supported forks: %s", c.Consensus.Fork, strings.Join(SupportedForks(), ", "))
+	}
+	if _, err := c.Consensus.ResolveTiming(); err != nil {
+		return err
 	}
 	if c.Consensus.ValidatorCount == 0 {
 		return fmt.Errorf("consensus.validator_count must be greater than zero")

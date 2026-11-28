@@ -16,30 +16,7 @@ services:
       context: ..
       dockerfile: Dockerfile
     restart: "no"
-    command: ["all", "--out", "/devnet/artifacts"]
-    volumes:
-      - type: bind
-        source: ${PWD:?run this compose file from the repository root}/devnet
-        target: /devnet
-        bind:
-          create_host_path: true
-    logging: *log-local
-
-  lighthouse-testnet-init:
-    image: alpine:3.24.4
-    restart: "no"
-    command:
-      - sh
-      - -ec
-      - |
-        mkdir -p /devnet/runtime/lighthouse-testnet /devnet/runtime/lighthouse/beacon
-        cp /devnet/artifacts/consensus/config.yaml /devnet/runtime/lighthouse-testnet/config.yaml
-        cp /devnet/artifacts/consensus/genesis.ssz /devnet/runtime/lighthouse-testnet/genesis.ssz
-        printf "0\n" > /devnet/runtime/lighthouse-testnet/deposit_contract_block.txt
-        sleep 1
-    depends_on:
-      genesis:
-        condition: service_completed_successfully
+    command: ["all", "--out", "/devnet/artifacts", "--execution-contracts", "system", "--consensus-param", "SECONDS_PER_SLOT=${ETHGEN_SLOT_SECONDS:-12}"]
     volumes:
       - type: bind
         source: ${PWD:?run this compose file from the repository root}/devnet
@@ -84,7 +61,7 @@ services:
         if [ ! -f /data/.validator-import-complete ]; then
           lighthouse account validator import \
             --datadir=/data \
-            --testnet-dir=/testnet \
+            --testnet-dir=/artifacts/consensus \
             --directory=/artifacts/validators/keystores \
             --password-file=/artifacts/validators/keystores/password.txt \
             --reuse-password
@@ -92,20 +69,13 @@ services:
           sleep 1
         fi
     depends_on:
-      lighthouse-testnet-init:
+      genesis:
         condition: service_completed_successfully
     volumes:
       - type: bind
         source: ${PWD:?run this compose file from the repository
           root}/devnet/runtime/lighthouse/validator
         target: /data
-        bind:
-          create_host_path: true
-      - type: bind
-        source: ${PWD:?run this compose file from the repository
-          root}/devnet/runtime/lighthouse-testnet
-        target: /testnet
-        read_only: true
         bind:
           create_host_path: true
       - type: bind

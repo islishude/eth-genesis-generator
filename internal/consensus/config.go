@@ -10,14 +10,7 @@ import (
 const farFutureEpoch = uint64(^uint64(0))
 
 type chainSpecValues struct {
-	SecondsPerSlot                      uint64
-	SlotDurationMS                      uint64
-	ShardCommitteePeriod                uint64
-	Eth1FollowDistance                  uint64
-	MinEpochsForBlockRequests           uint64
-	MinBuilderWithdrawabilityDelay      uint64
 	MinPerEpochChurnLimit               uint64
-	ChurnLimitQuotient                  uint64
 	MaxPerEpochActivationChurnLimit     uint64
 	MinPerEpochChurnLimitElectra        uint64
 	MaxPerEpochActivationExitChurnLimit uint64
@@ -63,43 +56,29 @@ func RenderConfig(cfg *appconfig.Config) (string, error) {
 		fmt.Fprintf(&b, "%s: %d\n", appconfig.ForkEpochField(fork), epoch)
 	}
 
-	writeChainSpec(&b, cfg)
+	timing, err := cfg.Consensus.ResolveTiming()
+	if err != nil {
+		return "", err
+	}
+	fmt.Fprintln(&b, "# Time parameters")
+	for _, param := range timing.Parameters {
+		fmt.Fprintf(&b, "%s: %d\n", param.Name, param.Value)
+	}
+	fmt.Fprintln(&b)
+	writeChainSpec(&b, cfg, timing)
 
 	return b.String(), nil
 }
 
-func writeChainSpec(b *strings.Builder, cfg *appconfig.Config) {
+func writeChainSpec(b *strings.Builder, cfg *appconfig.Config, timing *appconfig.ResolvedTiming) {
 	values := chainSpecForPreset(cfg.Consensus.PresetBase)
-
-	fmt.Fprintln(b, "# Time parameters")
-	fmt.Fprintf(b, "SECONDS_PER_SLOT: %d\n", values.SecondsPerSlot)
-	fmt.Fprintf(b, "SLOT_DURATION_MS: %d\n", values.SlotDurationMS)
-	fmt.Fprintln(b, "SECONDS_PER_ETH1_BLOCK: 14")
-	fmt.Fprintln(b, "MIN_VALIDATOR_WITHDRAWABILITY_DELAY: 256")
-	fmt.Fprintf(b, "SHARD_COMMITTEE_PERIOD: %d\n", values.ShardCommitteePeriod)
-	fmt.Fprintf(b, "ETH1_FOLLOW_DISTANCE: %d\n", values.Eth1FollowDistance)
-	fmt.Fprintln(b, "PROPOSER_REORG_CUTOFF_BPS: 1667")
-	fmt.Fprintln(b, "ATTESTATION_DUE_BPS: 3333")
-	fmt.Fprintln(b, "AGGREGATE_DUE_BPS: 6667")
-	fmt.Fprintln(b, "SYNC_MESSAGE_DUE_BPS: 3333")
-	fmt.Fprintln(b, "CONTRIBUTION_DUE_BPS: 6667")
-	fmt.Fprintf(b, "MIN_BUILDER_WITHDRAWABILITY_DELAY: %d\n", values.MinBuilderWithdrawabilityDelay)
-	fmt.Fprintln(b, "ATTESTATION_DUE_BPS_GLOAS: 2500")
-	fmt.Fprintln(b, "AGGREGATE_DUE_BPS_GLOAS: 5000")
-	fmt.Fprintln(b, "SYNC_MESSAGE_DUE_BPS_GLOAS: 2500")
-	fmt.Fprintln(b, "CONTRIBUTION_DUE_BPS_GLOAS: 5000")
-	fmt.Fprintln(b, "PAYLOAD_ATTESTATION_DUE_BPS: 7500")
-	fmt.Fprintln(b, "VIEW_FREEZE_CUTOFF_BPS: 7500")
-	fmt.Fprintln(b, "INCLUSION_LIST_SUBMISSION_DUE_BPS: 6667")
-	fmt.Fprintln(b, "PROPOSER_INCLUSION_LIST_CUTOFF_BPS: 9167")
-	fmt.Fprintln(b)
 
 	fmt.Fprintln(b, "# Validator cycle")
 	fmt.Fprintln(b, "INACTIVITY_SCORE_BIAS: 4")
 	fmt.Fprintln(b, "INACTIVITY_SCORE_RECOVERY_RATE: 16")
 	fmt.Fprintln(b, "EJECTION_BALANCE: 16000000000")
 	fmt.Fprintf(b, "MIN_PER_EPOCH_CHURN_LIMIT: %d\n", values.MinPerEpochChurnLimit)
-	fmt.Fprintf(b, "CHURN_LIMIT_QUOTIENT: %d\n", values.ChurnLimitQuotient)
+	fmt.Fprintf(b, "CHURN_LIMIT_QUOTIENT: %d\n", timing.ChurnLimitQuotient)
 	fmt.Fprintf(b, "MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT: %d\n", values.MaxPerEpochActivationChurnLimit)
 	fmt.Fprintf(b, "MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA: %d\n", values.MinPerEpochChurnLimitElectra)
 	fmt.Fprintf(b, "MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT: %d\n\n", values.MaxPerEpochActivationExitChurnLimit)
@@ -120,7 +99,7 @@ func writeChainSpec(b *strings.Builder, cfg *appconfig.Config) {
 	fmt.Fprintln(b, "MAX_PAYLOAD_SIZE: 10485760")
 	fmt.Fprintln(b, "MAX_REQUEST_BLOCKS: 1024")
 	fmt.Fprintln(b, "EPOCHS_PER_SUBNET_SUBSCRIPTION: 256")
-	fmt.Fprintf(b, "MIN_EPOCHS_FOR_BLOCK_REQUESTS: %d\n", values.MinEpochsForBlockRequests)
+	fmt.Fprintf(b, "MIN_EPOCHS_FOR_BLOCK_REQUESTS: %d\n", timing.MinEpochsForBlockRequests)
 	fmt.Fprintln(b, "ATTESTATION_PROPAGATION_SLOT_RANGE: 32")
 	fmt.Fprintln(b, "MAXIMUM_GOSSIP_CLOCK_DISPARITY: 500")
 	fmt.Fprintln(b, "MESSAGE_DOMAIN_INVALID_SNAPPY: 0x00000000")
@@ -160,14 +139,7 @@ func chainSpecForPreset(presetBase string) chainSpecValues {
 	//  https://github.com/ethereum/consensus-specs/blob/master/configs/minimal.yaml
 	if strings.EqualFold(presetBase, "minimal") {
 		return chainSpecValues{
-			SecondsPerSlot:                      6,
-			SlotDurationMS:                      6000,
-			ShardCommitteePeriod:                64,
-			Eth1FollowDistance:                  16,
-			MinEpochsForBlockRequests:           272,
-			MinBuilderWithdrawabilityDelay:      2,
 			MinPerEpochChurnLimit:               2,
-			ChurnLimitQuotient:                  32,
 			MaxPerEpochActivationChurnLimit:     4,
 			MinPerEpochChurnLimitElectra:        64000000000,
 			MaxPerEpochActivationExitChurnLimit: 128000000000,
@@ -176,14 +148,7 @@ func chainSpecForPreset(presetBase string) chainSpecValues {
 
 	//  https://github.com/ethereum/consensus-specs/blob/master/configs/mainnet.yaml
 	return chainSpecValues{
-		SecondsPerSlot:                      12,
-		SlotDurationMS:                      12000,
-		ShardCommitteePeriod:                256,
-		Eth1FollowDistance:                  2048,
-		MinEpochsForBlockRequests:           33024,
-		MinBuilderWithdrawabilityDelay:      4096,
 		MinPerEpochChurnLimit:               4,
-		ChurnLimitQuotient:                  65536,
 		MaxPerEpochActivationChurnLimit:     8,
 		MinPerEpochChurnLimitElectra:        128000000000,
 		MaxPerEpochActivationExitChurnLimit: 256000000000,
