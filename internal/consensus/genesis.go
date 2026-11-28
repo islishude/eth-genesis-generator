@@ -26,7 +26,9 @@ type GenesisResult struct {
 	// StateVersion is the active fork version name reported by the generated state.
 	StateVersion string
 	// ETH1Hash is the execution genesis block hash embedded in eth1_data.
-	ETH1Hash common.Hash
+	ETH1Hash              common.Hash
+	GenesisValidatorsRoot common.Hash
+	GenesisForkVersion    [4]byte
 }
 
 // BuildGenesis creates a beacon genesis state from execution genesis and CL input files.
@@ -34,6 +36,11 @@ func BuildGenesis(elGenesis *core.Genesis, clConfigPath string, mnemonicsPath st
 	clConfig, err := beaconconfig.LoadConfig(clConfigPath)
 	if err != nil {
 		return nil, fmt.Errorf("load consensus config: %w", err)
+	}
+
+	genesisVersion, ok := clConfig.GetBytes("GENESIS_FORK_VERSION")
+	if !ok || len(genesisVersion) != 4 {
+		return nil, fmt.Errorf("GENESIS_FORK_VERSION must contain four bytes")
 	}
 
 	genesisValidators, err := validators.GenerateValidatorsByMnemonic(mnemonicsPath)
@@ -66,7 +73,7 @@ func BuildGenesis(elGenesis *core.Genesis, clConfigPath string, mnemonicsPath st
 	}
 
 	// Keep the EL and CL artifacts tied to the same genesis block before writing output.
-	eth1Hash, err := ETH1BlockHash(state)
+	eth1Hash, validatorsRoot, err := genesisRoots(state)
 	if err != nil {
 		return nil, err
 	}
@@ -86,35 +93,37 @@ func BuildGenesis(elGenesis *core.Genesis, clConfigPath string, mnemonicsPath st
 	}
 
 	return &GenesisResult{
-		State:        state,
-		SSZ:          sszBytes,
-		JSON:         jsonBytes,
-		Validators:   len(stateValidators),
-		StateVersion: state.Version.String(),
-		ETH1Hash:     eth1Hash,
+		State:                 state,
+		SSZ:                   sszBytes,
+		JSON:                  jsonBytes,
+		Validators:            len(stateValidators),
+		StateVersion:          state.Version.String(),
+		ETH1Hash:              eth1Hash,
+		GenesisValidatorsRoot: validatorsRoot,
+		GenesisForkVersion:    [4]byte(genesisVersion),
 	}, nil
 }
 
-// ETH1BlockHash extracts eth1_data.block_hash across supported beacon state versions.
-func ETH1BlockHash(state *spec.VersionedBeaconState) (common.Hash, error) {
+// genesisRoots reads the execution block hash and validator registry root from the built state.
+func genesisRoots(state *spec.VersionedBeaconState) (common.Hash, common.Hash, error) {
 	switch state.Version {
 	case spec.DataVersionGloas:
-		return common.BytesToHash(state.Gloas.ETH1Data.BlockHash), nil
+		return common.BytesToHash(state.Gloas.ETH1Data.BlockHash), common.Hash(state.Gloas.GenesisValidatorsRoot), nil
 	case spec.DataVersionFulu:
-		return common.BytesToHash(state.Fulu.ETH1Data.BlockHash), nil
+		return common.BytesToHash(state.Fulu.ETH1Data.BlockHash), common.Hash(state.Fulu.GenesisValidatorsRoot), nil
 	case spec.DataVersionElectra:
-		return common.BytesToHash(state.Electra.ETH1Data.BlockHash), nil
+		return common.BytesToHash(state.Electra.ETH1Data.BlockHash), common.Hash(state.Electra.GenesisValidatorsRoot), nil
 	case spec.DataVersionDeneb:
-		return common.BytesToHash(state.Deneb.ETH1Data.BlockHash), nil
+		return common.BytesToHash(state.Deneb.ETH1Data.BlockHash), common.Hash(state.Deneb.GenesisValidatorsRoot), nil
 	case spec.DataVersionCapella:
-		return common.BytesToHash(state.Capella.ETH1Data.BlockHash), nil
+		return common.BytesToHash(state.Capella.ETH1Data.BlockHash), common.Hash(state.Capella.GenesisValidatorsRoot), nil
 	case spec.DataVersionBellatrix:
-		return common.BytesToHash(state.Bellatrix.ETH1Data.BlockHash), nil
+		return common.BytesToHash(state.Bellatrix.ETH1Data.BlockHash), common.Hash(state.Bellatrix.GenesisValidatorsRoot), nil
 	case spec.DataVersionAltair:
-		return common.BytesToHash(state.Altair.ETH1Data.BlockHash), nil
+		return common.BytesToHash(state.Altair.ETH1Data.BlockHash), common.Hash(state.Altair.GenesisValidatorsRoot), nil
 	case spec.DataVersionPhase0:
-		return common.BytesToHash(state.Phase0.ETH1Data.BlockHash), nil
+		return common.BytesToHash(state.Phase0.ETH1Data.BlockHash), common.Hash(state.Phase0.GenesisValidatorsRoot), nil
 	default:
-		return common.Hash{}, fmt.Errorf("unsupported beacon state version %s", state.Version)
+		return common.Hash{}, common.Hash{}, fmt.Errorf("unsupported beacon state version %s", state.Version)
 	}
 }

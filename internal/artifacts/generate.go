@@ -16,6 +16,10 @@ import (
 
 // Generate writes all genesis artifacts into outDir and returns their manifest metadata.
 func Generate(cfg *appconfig.Config, outDir string, now time.Time) (*Manifest, error) {
+	clConfigBytes, err := consensus.RenderConfig(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("render consensus config: %w", err)
+	}
 	if err := ensureDirs(outDir); err != nil {
 		return nil, err
 	}
@@ -41,10 +45,6 @@ func Generate(cfg *appconfig.Config, outDir string, now time.Time) (*Manifest, e
 	}
 	elBytes = append(elBytes, '\n')
 
-	clConfigBytes, err := consensus.RenderConfig(cfg)
-	if err != nil {
-		return nil, fmt.Errorf("render consensus config: %w", err)
-	}
 	mnemonicsBytes := consensus.RenderMnemonics(cfg, mnemonic)
 
 	paths := map[string][]byte{
@@ -101,12 +101,28 @@ func Generate(cfg *appconfig.Config, outDir string, now time.Time) (*Manifest, e
 	if err := os.WriteFile(filepath.Join(outDir, "consensus", "genesis.ssz"), genesisResult.SSZ, 0o644); err != nil {
 		return nil, fmt.Errorf("write consensus/genesis.ssz: %w", err)
 	}
+	var jsonData []byte
 	if cfg.OutputJSONEnabled() {
-		jsonBytes := append(genesisResult.JSON, '\n')
-		if err := os.WriteFile(filepath.Join(outDir, "consensus", "genesis.json"), jsonBytes, 0o644); err != nil {
-			return nil, fmt.Errorf("write consensus/genesis.json: %w", err)
+		jsonData = append(genesisResult.JSON, '\n')
+	}
+	hasDepositContract, err := execution.HasGenesisDepositContract(elGenesis)
+	if err != nil {
+		return nil, err
+	}
+	var depositBlock []byte
+	if hasDepositContract {
+		depositBlock = []byte("0\n")
+	}
+	for path, data := range map[string][]byte{
+		"consensus/genesis.json":               jsonData,
+		"consensus/deposit_contract_block.txt": depositBlock,
+	} {
+		if err := writeOptionalArtifact(filepath.Join(outDir, path), data); err != nil {
+			return nil, err
 		}
-		artifactPaths = append(artifactPaths, "consensus/genesis.json")
+		if data != nil {
+			artifactPaths = append(artifactPaths, path)
+		}
 	}
 
 	hashes, err := hashFiles(outDir, artifactPaths)
@@ -120,6 +136,8 @@ func Generate(cfg *appconfig.Config, outDir string, now time.Time) (*Manifest, e
 		Fork:                   cfg.Consensus.Fork,
 		GenesisTime:            cfg.Network.GenesisTime,
 		ExecutionGenesisHash:   elGenesis.ToBlock().Hash().Hex(),
+		GenesisValidatorsRoot:  genesisResult.GenesisValidatorsRoot.Hex(),
+		GenesisForkVersion:     fmt.Sprintf("0x%x", genesisResult.GenesisForkVersion),
 		StateVersion:           genesisResult.StateVersion,
 		ValidatorCount:         uint64(genesisResult.Validators),
 		ValidatorKeystoreCount: uint64(len(keystoreResult.KeystorePaths)),
@@ -133,6 +151,21 @@ func Generate(cfg *appconfig.Config, outDir string, now time.Time) (*Manifest, e
 	}
 
 	return manifest, nil
+}
+
+// A nil payload removes a generated file left over from an earlier invocation.
+func writeOptionalArtifact(path string, data []byte) error {
+	if data == nil {
+		err := os.Remove(path)
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0o644)
 }
 
 func generateMnemonic() (string, error) {

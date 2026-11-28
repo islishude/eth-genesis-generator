@@ -71,10 +71,10 @@ services:
           root}/devnet/runtime/lighthouse/beacon
         target: /data
         bind:
-          create_host_path: false
+          create_host_path: true
       - type: bind
         source: ${PWD:?run this compose file from the repository
-          root}/devnet/runtime/lighthouse-testnet
+          root}/devnet/artifacts/consensus
         target: /testnet
         read_only: true
         bind:
@@ -112,7 +112,7 @@ services:
           create_host_path: false
       - type: bind
         source: ${PWD:?run this compose file from the repository
-          root}/devnet/runtime/lighthouse-testnet
+          root}/devnet/artifacts/consensus
         target: /testnet
         read_only: true
         bind:

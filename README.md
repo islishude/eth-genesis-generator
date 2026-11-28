@@ -62,6 +62,58 @@ To regenerate the same chain genesis and validator keys, reuse the resolved
 genesis timestamp and mnemonic with the other settings from the original run.
 Each run encrypts the keystores with a fresh password.
 
+### Consensus timing
+
+Set time parameters under `consensus.params` in `genesis.yaml`, or repeat
+`--consensus-param KEY=VALUE` with `init` or `all`. For a four-second slot
+and an Eth1 follow distance of 16 blocks, use:
+
+```yaml
+consensus:
+  params:
+    SLOT_DURATION_MS: 4000
+    ETH1_FOLLOW_DISTANCE: 16
+```
+
+```sh
+./bin/ethgen init --out ./devnet --consensus-param SLOT_DURATION_MS=4000 \
+  --consensus-param ETH1_FOLLOW_DISTANCE=16
+./bin/ethgen generate --config ./devnet/genesis.yaml --out ./devnet
+```
+
+An omitted, empty, or null `params` mapping uses the preset defaults.
+Use uppercase keys and unsigned decimal integers. Both slot fields describe
+the same positive, whole-second duration. Setting either one fills in the
+other in the generated Beacon config. If both are supplied, they must agree.
+The template records only explicit overrides, so changing the preset picks
+up its defaults for all other parameters. One basis point is 0.01% of a slot;
+the accepted range is 0–10000. `SECONDS_PER_ETH1_BLOCK` must be positive. Changing
+`MIN_VALIDATOR_WITHDRAWABILITY_DELAY` also updates the generated block request
+window to that delay plus half the preset's `CHURN_LIMIT_QUOTIENT`, in epochs.
+
+| Parameter | Unit | mainnet | minimal |
+| --- | --- | ---: | ---: |
+| `SECONDS_PER_SLOT` | seconds | 12 | 6 |
+| `SLOT_DURATION_MS` | milliseconds | 12000 | 6000 |
+| `SECONDS_PER_ETH1_BLOCK` | seconds | 14 | 14 |
+| `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` | epochs | 256 | 256 |
+| `SHARD_COMMITTEE_PERIOD` | epochs | 256 | 64 |
+| `ETH1_FOLLOW_DISTANCE` | Eth1 blocks | 2048 | 16 |
+| `PROPOSER_REORG_CUTOFF_BPS` | basis points | 1667 | 1667 |
+| `ATTESTATION_DUE_BPS` | basis points | 3333 | 3333 |
+| `AGGREGATE_DUE_BPS` | basis points | 6667 | 6667 |
+| `SYNC_MESSAGE_DUE_BPS` | basis points | 3333 | 3333 |
+| `CONTRIBUTION_DUE_BPS` | basis points | 6667 | 6667 |
+| `MIN_BUILDER_WITHDRAWABILITY_DELAY` | epochs | 4096 | 2 |
+| `ATTESTATION_DUE_BPS_GLOAS` | basis points | 2500 | 2500 |
+| `AGGREGATE_DUE_BPS_GLOAS` | basis points | 5000 | 5000 |
+| `SYNC_MESSAGE_DUE_BPS_GLOAS` | basis points | 2500 | 2500 |
+| `CONTRIBUTION_DUE_BPS_GLOAS` | basis points | 5000 | 5000 |
+| `PAYLOAD_ATTESTATION_DUE_BPS` | basis points | 7500 | 7500 |
+| `VIEW_FREEZE_CUTOFF_BPS` | basis points | 7500 | 7500 |
+| `INCLUSION_LIST_SUBMISSION_DUE_BPS` | basis points | 6667 | 6667 |
+| `PROPOSER_INCLUSION_LIST_CUTOFF_BPS` | basis points | 9167 | 9167 |
+
 ### Glamsterdam
 
 Select `--fork gloas` with `init` or `all`, or set `consensus.fork: gloas` in
@@ -97,12 +149,13 @@ Use `all` and `none` individually. See the
 | --- | --- |
 | `execution/genesis.json` | Initialize the execution client's chain database. |
 | `consensus/config.yaml` | Configure the beacon node and validator client for the same network. |
+| `consensus/deposit_contract_block.txt` | Lighthouse deposit contract deployment block. Contains `0` followed by a newline when the bundled deposit contract is deployed at genesis. |
 | `consensus/genesis.ssz` | Initialize the beacon node with the genesis state. |
 | `consensus/genesis.json` | Inspect the beacon genesis state as JSON. |
 | `validators/mnemonics.yaml` | Record the mnemonic and derivation range used for the genesis validators. |
 | `validators/keystores/*.json` | Import the EIP-2335 validator keys into a validator client. |
 | `validators/keystores/password.txt` | Decrypt the generated keystores during import. |
-| `manifest.json` | Check the chain ID, resolved genesis time, execution genesis block hash, beacon state version, validator counts, and SHA-256 digests of generated files. |
+| `manifest.json` | Check the chain ID, resolved genesis time, execution genesis block hash, `genesis_validators_root`, `genesis_fork_version`, beacon state version, validator counts, and SHA-256 digests of generated files. |
 
 Keep `validators/` and any `genesis.yaml` containing a mnemonic private.
 
