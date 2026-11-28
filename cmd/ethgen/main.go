@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -33,9 +34,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+func buildVersion() string {
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		return info.Main.Version
+	}
+	return "(devel)"
+}
+
 func newApp(stdout, stderr io.Writer) *cli.App {
 	return &cli.App{
 		Name:                 "ethgen",
+		Version:              buildVersion(),
 		Usage:                "Generate local Ethereum PoS devnet genesis artifacts",
 		Writer:               stdout,
 		ErrWriter:            stderr,

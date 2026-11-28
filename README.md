@@ -12,6 +12,7 @@ From the repository root, build with Go 1.27.4 or later, Make, and a C compiler.
 
 ```sh
 make build
+./bin/ethgen --version
 ./bin/ethgen all --out ./devnet
 ```
 
