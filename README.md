@@ -52,8 +52,9 @@ For YAML, use a quoted decimal string for each amount in `execution.prefund`.
 | --- | --- |
 | `network.chain_id` | Sets the execution chain ID and consensus deposit chain and network IDs. |
 | `network.genesis_time` | Sets the shared Unix genesis timestamp in seconds. Leave it at `0` to resolve it during generation. |
-| `execution.contracts` | Selects bundled contract predeploys. The default list is empty. |
+| `execution.contracts` | Selects bundled contract predeploys. Defaults to `[system]`. An explicit empty list disables all predeploys. |
 | `consensus.fork` | Selects the consensus fork active at genesis. The default is `fulu`. |
+| `consensus.fork_epochs` | Maps each scheduled post-genesis consensus upgrade to its first active epoch. |
 | `consensus.preset_base` | Selects the consensus preset. The default is `mainnet`. Set `minimal` for clients configured for the minimal preset. |
 | `consensus.validator_count` | Sets the number of validators included in the beacon genesis state. |
 | `consensus.mnemonic` | Supplies a BIP-39 mnemonic for validator key derivation. Leave it empty to generate a new one. |
@@ -115,29 +116,60 @@ window to that delay plus half the preset's `CHURN_LIMIT_QUOTIENT`, in epochs.
 | `INCLUSION_LIST_SUBMISSION_DUE_BPS` | basis points | 6667 | 6667 |
 | `PROPOSER_INCLUSION_LIST_CUTOFF_BPS` | basis points | 9167 | 9167 |
 
-### Glamsterdam
+### Fork upgrades
+
+To start at Fulu/Osaka and upgrade to Gloas/Amsterdam at the first slot of
+epoch 4, configure the following in `genesis.yaml`:
+
+```yaml
+consensus:
+  fork: fulu
+  fork_epochs:
+    gloas: 4
+```
+
+The equivalent flags for `init` and `all` are `--fork fulu --fork-epoch gloas=4`.
+For multiple upgrades, repeat the flag, for example
+`--fork electra --fork-epoch fulu=2 --fork-epoch gloas=4`. Schedule consecutive
+forks with strictly increasing positive epochs, starting immediately after
+the genesis fork in this order: phase0, altair, bellatrix, capella, deneb,
+electra, fulu, gloas. Omitted successors stay disabled. Four-byte fork version
+overrides remain in `consensus.fork_versions`.
+
+Capella, Deneb, Electra, Fulu and Gloas activate Shanghai, Cancun, Prague,
+Osaka and Amsterdam respectively. Each EL activation timestamp is the resolved
+genesis time plus the epoch multiplied by slots per epoch (32 for mainnet,
+8 for minimal) and configured seconds per slot. With default timing, epoch 4
+starts 1,536 seconds after genesis on mainnet and 192 seconds after genesis on
+minimal. Earlier CL forks keep the local PoS execution setup with terminal
+total difficulty zero.
+
+Earlier releases activated Osaka at genesis even for older CL forks.
+Regenerating such a configuration now aligns the EL header with the selected
+CL fork and can change the genesis hash.
+
+### Glamsterdam at genesis
 
 Select `--fork gloas` with `init` or `all`, or set `consensus.fork: gloas` in
 `genesis.yaml`. This activates Gloas on the consensus layer and Amsterdam on
 the execution layer at genesis. Use client builds that support those forks.
 
 ```sh
-./bin/ethgen all --out ./glamsterdam --fork gloas \
-  --execution-contracts system
+./bin/ethgen all --out ./glamsterdam --fork gloas
 ```
 
 ### Contract predeploys
 
-Genesis validators are included directly in the beacon state. To also predeploy
-the validator deposit contract and other system contracts on the execution
-layer, choose `system`.
+Genesis validators are included directly in the beacon state. Every genesis fork predeploys the same complete set of system contracts by default.
 
 | Profile | Contracts |
 | --- | --- |
-| `system` | System contracts, including the validator deposit contract at `consensus.deposit_contract_address`. With Gloas, this also includes the EIP-8282 builder deposit and exit contracts. |
+| `system` | System contracts, including the validator deposit contract at `consensus.deposit_contract_address`. This includes the EIP-8282 builder deposit and exit contracts. |
 | `utils` | Utility contracts such as Multicall3 and Permit2. |
 | `all` | Both groups. |
 | `none` | Empty set of predeploys. |
+
+Regenerating an older configuration that omitted `execution.contracts` now includes the system contracts and changes the genesis hash. Existing templates with an explicit `contracts: []` continue to produce an empty predeploy set.
 
 Pass profiles as a comma-separated flag such as `--execution-contracts system,utils`,
 or use a YAML list such as `contracts: [system, utils]` under `execution`.

@@ -19,7 +19,7 @@ import (
 func TestAllMatchesTwoStepGenesis(t *testing.T) {
 	one, two := t.TempDir(), t.TempDir()
 	flags := []string{"--chain-id", "12345", "--genesis-time", "1700000100", "--validator-count", "1", "--mnemonic", "legal winner thank year wave sausage worth useful legal winner thank yellow"}
-	flags = append(flags, "--consensus-param", "SLOT_DURATION_MS=08000", "--consensus-param", "ETH1_FOLLOW_DISTANCE=0")
+	flags = append(flags, "--fork", "electra", "--fork-epoch", "fulu=2", "--fork-epoch", "gloas=4", "--consensus-param", "SLOT_DURATION_MS=08000", "--consensus-param", "ETH1_FOLLOW_DISTANCE=0")
 	for _, args := range [][]string{
 		append([]string{"all", "--out", one}, flags...),
 		append([]string{"init", "--out", two}, flags...),
@@ -37,7 +37,11 @@ func TestAllMatchesTwoStepGenesis(t *testing.T) {
 		t.Fatalf("config mode = %v", info.Mode().Perm())
 	}
 	for _, dir := range []string{one, two} {
-		overrides := readInitConfig(t, dir).Consensus.Params
+		consensus := readInitConfig(t, dir).Consensus
+		if !maps.Equal(consensus.ForkEpochs, appconfig.ForkEpochs{"fulu": 2, "gloas": 4}) {
+			t.Fatalf("template fork epochs = %v", consensus.ForkEpochs)
+		}
+		overrides := consensus.Params
 		if !maps.Equal(overrides, appconfig.ConsensusParams{"SLOT_DURATION_MS": 8000, "ETH1_FOLLOW_DISTANCE": 0}) {
 			t.Fatalf("template overrides = %v", overrides)
 		}
@@ -159,7 +163,7 @@ func TestRunInitWritesDefaultConfigOnly(t *testing.T) {
 	if cfg.Execution.BaseFeePerGas != appconfig.DefaultBaseFeePerGas {
 		t.Fatalf("base fee per gas = %q", cfg.Execution.BaseFeePerGas)
 	}
-	if len(cfg.Execution.Contracts) != 0 {
+	if len(cfg.Execution.Contracts) != 1 || cfg.Execution.Contracts[0] != appconfig.ExecutionContractsProfileSystem {
 		t.Fatalf("execution contracts = %#v", cfg.Execution.Contracts)
 	}
 	if len(cfg.Execution.Prefund) != 0 {
@@ -373,6 +377,8 @@ func TestRunInitValidationErrors(t *testing.T) {
 		wantStderr string
 	}{
 		{
+			name: "duplicate fork epoch", args: []string{"--fork-epoch", "gloas=4", "--fork-epoch", "GLOAS=5"}, wantStderr: "duplicate consensus.fork_epochs.gloas",
+		}, {
 			name:       "unknown timing preset",
 			args:       []string{"--preset-base", "Minimal", "--consensus-param", "SECONDS_PER_SLOT=4"},
 			wantStderr: "consensus.preset_base",

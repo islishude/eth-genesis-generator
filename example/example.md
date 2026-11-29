@@ -15,7 +15,7 @@ settings, and client versions for real multi-node networks.
 ## Generate Artifacts
 
 ```bash
-ethgen init --out ./devnet --execution-contracts system
+ethgen init --out ./devnet
 # Optional: edit ./devnet/genesis.yaml before generating.
 ethgen generate \
   --config ./devnet/genesis.yaml \
@@ -41,7 +41,7 @@ test.
 ## Docker Compose: Reth + Lighthouse
 
 Run initialization once from the repository root with a fresh `./devnet`.
-The `genesis` service builds the generator and runs `all --out /devnet/artifacts --execution-contracts system`,
+The `genesis` service builds the generator and runs `all --out /devnet/artifacts`,
 placing `genesis.yaml`, the manifest, and client artifacts together.
 Reth initialization and Lighthouse validator import prepare `./devnet/runtime`.
 

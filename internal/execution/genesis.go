@@ -13,7 +13,7 @@ import (
 	appconfig "github.com/islishude/eth-genesis-generator/internal/config"
 )
 
-// BuildGenesis constructs a geth core.Genesis with all execution forks active at genesis.
+// BuildGenesis constructs a geth core.Genesis with execution forks aligned to the consensus schedule.
 func BuildGenesis(cfg *appconfig.Config) (*core.Genesis, error) {
 	baseFee, err := appconfig.ParseBigInt(cfg.Execution.BaseFeePerGas)
 	if err != nil {
@@ -24,13 +24,18 @@ func BuildGenesis(cfg *appconfig.Config) (*core.Genesis, error) {
 		return nil, err
 	}
 
+	schedule, err := cfg.ResolveForkSchedule()
+	if err != nil {
+		return nil, err
+	}
+	chain := buildChainConfig(cfg, schedule)
 	alloc, err := buildAlloc(cfg)
 	if err != nil {
 		return nil, err
 	}
 
-	return &core.Genesis{
-		Config:     buildChainConfig(cfg),
+	genesis := &core.Genesis{
+		Config:     chain,
 		Nonce:      0,
 		Timestamp:  cfg.Network.GenesisTime,
 		ExtraData:  extraData,
@@ -40,10 +45,12 @@ func BuildGenesis(cfg *appconfig.Config) (*core.Genesis, error) {
 		Coinbase:   common.Address{},
 		Alloc:      alloc,
 		BaseFee:    baseFee,
-		// Osaka genesis blocks must carry blob gas fields so geth accepts the file.
-		BlobGasUsed:   new(uint64(0)),
-		ExcessBlobGas: new(uint64(0)),
-	}, nil
+	}
+	if chain.IsCancun(big.NewInt(0), genesis.Timestamp) {
+		genesis.BlobGasUsed = new(uint64(0))
+		genesis.ExcessBlobGas = new(uint64(0))
+	}
+	return genesis, nil
 }
 
 // MarshalGenesis renders a geth genesis in the canonical indented JSON form.
@@ -74,8 +81,8 @@ func buildAlloc(cfg *appconfig.Config) (types.GenesisAlloc, error) {
 	return alloc, nil
 }
 
-func buildChainConfig(cfg *appconfig.Config) *params.ChainConfig {
-	chain := &params.ChainConfig{
+func buildChainConfig(cfg *appconfig.Config, schedule appconfig.ForkSchedule) *params.ChainConfig {
+	return &params.ChainConfig{
 		ChainID: new(big.Int).SetUint64(cfg.Network.ChainID),
 		// Historical execution forks activate at block 0 for a post-merge devnet.
 		HomesteadBlock:          big.NewInt(0),
@@ -95,20 +102,16 @@ func buildChainConfig(cfg *appconfig.Config) *params.ChainConfig {
 		GrayGlacierBlock:        big.NewInt(0),
 		MergeNetsplitBlock:      big.NewInt(0),
 		TerminalTotalDifficulty: big.NewInt(0),
-		// Timestamp-based forks activate at genesis; Osaka is the default EL target.
-		ShanghaiTime:           new(uint64(0)),
-		CancunTime:             new(uint64(0)),
-		PragueTime:             new(uint64(0)),
-		OsakaTime:              new(uint64(0)),
-		DepositContractAddress: common.HexToAddress(cfg.Consensus.DepositContractAddress),
-		Ethash:                 nil,
+		ShanghaiTime:            schedule.Timestamp("capella"),
+		CancunTime:              schedule.Timestamp("deneb"),
+		PragueTime:              schedule.Timestamp("electra"),
+		OsakaTime:               schedule.Timestamp("fulu"),
+		AmsterdamTime:           schedule.Timestamp("gloas"),
+		DepositContractAddress:  common.HexToAddress(cfg.Consensus.DepositContractAddress),
+		Ethash:                  nil,
 		BlobScheduleConfig: &params.BlobScheduleConfig{
 			Cancun: params.DefaultCancunBlobConfig,
 			Prague: params.DefaultPragueBlobConfig,
 		},
 	}
-	if cfg.Consensus.Fork == "gloas" {
-		chain.AmsterdamTime = new(uint64(0))
-	}
-	return chain
 }

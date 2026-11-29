@@ -16,7 +16,7 @@ services:
       context: ..
       dockerfile: Dockerfile
     restart: "no"
-    command: ["all", "--out", "/devnet/artifacts", "--execution-contracts", "system", "--consensus-param", "SECONDS_PER_SLOT=${ETHGEN_SLOT_SECONDS:-12}"]
+    command: ["all", "--out", "/devnet/artifacts", "--consensus-param", "SECONDS_PER_SLOT=${ETHGEN_SLOT_SECONDS:-12}"]
     volumes:
       - type: bind
         source: ${PWD:?run this compose file from the repository root}/devnet

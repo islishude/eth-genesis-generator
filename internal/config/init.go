@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -22,7 +23,7 @@ func DefaultInitConfig() *Config {
 			GasLimit:      DefaultGasLimit,
 			ExtraData:     "0x",
 			BaseFeePerGas: DefaultBaseFeePerGas,
-			Contracts:     nil,
+			Contracts:     []string{ExecutionContractsProfileSystem},
 			Prefund:       map[string]string{},
 		},
 		Consensus: ConsensusConfig{
@@ -62,11 +63,9 @@ func ParsePrefundEntries(entries []string) (map[string]string, error) {
 }
 
 // ValidateInit validates a config template while allowing genesis_time: 0.
-func (c *Config) ValidateInit() error {
+func (c *Config) ValidateInit(now time.Time) error {
 	clone := *c
-	if clone.Network.GenesisTime == 0 {
-		clone.Network.GenesisTime = 1
-	}
+	clone.Network.resolveGenesisTime(now)
 	return clone.Validate()
 }
 
@@ -150,6 +149,14 @@ func RenderInitYAML(c *Config) string {
 	fmt.Fprintln(&b)
 	fmt.Fprintln(&b, "consensus:")
 	fmt.Fprintf(&b, "  fork: %s\n", yamlPlainOrQuote(c.Consensus.Fork))
+	if len(c.Consensus.ForkEpochs) > 0 {
+		fmt.Fprintln(&b, "  fork_epochs:")
+		for _, name := range forkOrder {
+			if epoch, ok := c.Consensus.ForkEpochs[name]; ok {
+				fmt.Fprintf(&b, "    %s: %d\n", name, epoch)
+			}
+		}
+	}
 	fmt.Fprintf(&b, "  preset_base: %s\n", yamlPlainOrQuote(c.Consensus.PresetBase))
 	if len(c.Consensus.Params) > 0 {
 		fmt.Fprintln(&b, "  params:")

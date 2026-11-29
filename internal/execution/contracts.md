@@ -2,8 +2,14 @@
 
 `init --execution-contracts system` includes the System group,
 `init --execution-contracts utils` includes the Utils group, and
-`init --execution-contracts all` includes both groups. The default is no
-bundled execution contract predeploys.
+`init --execution-contracts all` includes both groups. The System group is the default for every genesis fork.
+
+Each predeploy starts with nonce 1 and zero balance before prefunding.
+The generator uses the module-pinned Geth `params` address and runtime code
+for the six protocol system contracts and the deterministic deployment factory.
+The configurable validator deposit contract uses the devnet runtime and initial
+deposit-tree storage. Its runtime and the five remaining utility runtimes are
+defined in [contract_data.go](./contract_data.go).
 
 ### System
 
@@ -13,9 +19,8 @@ bundled execution contract predeploys.
 - 0x0000BBdDc7CE488642fb579F8B00f3a590007251 [EIP-7251](https://eips.ethereum.org/EIPS/eip-7251) Increase the MAX_EFFECTIVE_BALANCE
 - 0x00000961Ef480Eb55e80D19ad83579A64c007002 [EIP-7002](https://eips.ethereum.org/EIPS/eip-7002) Execution layer triggerable withdrawals
 
-With `--fork gloas`, the `system` and `all` profiles also predeploy the following
-[EIP-8282 contracts](https://eips.ethereum.org/EIPS/eip-8282). Their runtime code,
-initial nonce (1), and balance (0 ETH before prefunding) are stored in [contracts.json](./contracts.json).
+The `system` and `all` profiles also predeploy the following
+[EIP-8282 contracts](https://eips.ethereum.org/EIPS/eip-8282).
 
 - `0x0000BFF46984E3725691FA540A8C7589300D8282` — Builder deposit contract
 - `0x000064D678505AD48F8CCB093BC65613800E8282` — Builder exit contract
