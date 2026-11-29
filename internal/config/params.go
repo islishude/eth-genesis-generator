@@ -56,17 +56,25 @@ func (p ConsensusParams) Add(name, raw string) error {
 
 // UnmarshalYAML reads the scalar text directly to reject lossy numeric coercions.
 func (p *ConsensusParams) UnmarshalYAML(n *yaml.Node) error {
-	if n.Kind != yaml.MappingNode {
-		return fmt.Errorf("consensus.params must be a mapping")
+	parsed := make(ConsensusParams)
+	if err := decodeDecimalMapping(n, "consensus.params", parsed.Add); err != nil {
+		return err
 	}
-	parsed := make(ConsensusParams, len(n.Content)/2)
+	*p = parsed
+	return nil
+}
+
+func decodeDecimalMapping(n *yaml.Node, field string, add func(string, string) error) error {
+	if n.Kind != yaml.MappingNode {
+		return fmt.Errorf("%s must be a mapping", field)
+	}
 	for i := 0; i < len(n.Content); i += 2 {
 		key, v := n.Content[i], n.Content[i+1]
 		if key.Kind == yaml.AliasNode {
 			key = key.Alias
 		}
 		if key.Kind != yaml.ScalarNode || key.ShortTag() != "!!str" {
-			return fmt.Errorf("consensus.params key on line %d must be a parameter name", key.Line)
+			return fmt.Errorf("%s key on line %d must be a name", field, key.Line)
 		}
 		if v.Kind == yaml.AliasNode {
 			v = v.Alias
@@ -74,13 +82,12 @@ func (p *ConsensusParams) UnmarshalYAML(n *yaml.Node) error {
 		// The YAML resolver labels some plain decimal spellings (such as 08)
 		// as floats. Add parses the original digits in base 10 on both paths.
 		if v.Kind != yaml.ScalarNode || (v.Style != 0 && v.ShortTag() != "!!int") {
-			return fmt.Errorf("consensus.params.%s must be an unsigned decimal integer", key.Value)
+			return fmt.Errorf("%s.%s must be an unsigned decimal integer", field, key.Value)
 		}
-		if err := parsed.Add(key.Value, v.Value); err != nil {
+		if err := add(key.Value, v.Value); err != nil {
 			return err
 		}
 	}
-	*p = parsed
 	return nil
 }
 
@@ -92,6 +99,7 @@ type TimeParameter struct {
 
 // ResolvedTiming includes the networking window derived from the withdrawal delay.
 type ResolvedTiming struct {
+	SecondsPerSlot            uint64
 	Parameters                []TimeParameter
 	ChurnLimitQuotient        uint64
 	MinEpochsForBlockRequests uint64
@@ -147,6 +155,9 @@ func (c ConsensusConfig) ResolveTiming() (*ResolvedTiming, error) {
 			v = ms / 1000
 		} else if d.name == "SLOT_DURATION_MS" && hasSeconds {
 			v = seconds * 1000
+		}
+		if d.name == "SECONDS_PER_SLOT" {
+			result.SecondsPerSlot = v
 		}
 		if d.name == "MIN_VALIDATOR_WITHDRAWABILITY_DELAY" {
 			halfChurn := result.ChurnLimitQuotient / 2

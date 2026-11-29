@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -96,9 +97,9 @@ func TestConsensusParamInputs(t *testing.T) {
 	} {
 		t.Run(tc.entries, func(t *testing.T) {
 			cfg := DefaultInitConfig()
-			err := yaml.Unmarshal([]byte(fmt.Sprintf("consensus:\n  params: {%s}\n", tc.entries)), cfg)
+			err := yaml.Unmarshal(fmt.Appendf(nil, "consensus:\n  params: {%s}\n", tc.entries), cfg)
 			if err == nil {
-				err = cfg.ValidateInit()
+				err = cfg.ValidateInit(time.Unix(1700000000, 0))
 			}
 			if tc.badKey == "" {
 				if err != nil {

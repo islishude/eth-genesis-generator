@@ -62,11 +62,12 @@ func newApp(stdout, stderr io.Writer) *cli.App {
 				Usage: "Write genesis.yaml and generate all artifacts in a new or empty directory",
 				Flags: configFlags("new or empty directory for genesis.yaml and artifacts"),
 				Action: func(ctx *cli.Context) error {
-					path, err := writeConfig(ctx, stdout, true)
+					now := time.Now()
+					path, err := writeConfig(ctx, stdout, true, now)
 					if err != nil {
 						return err
 					}
-					return runGenerate(path, ctx.String("out"), stdout)
+					return runGenerate(path, ctx.String("out"), stdout, now)
 				},
 			},
 			{
@@ -76,7 +77,7 @@ func newApp(stdout, stderr io.Writer) *cli.App {
 					Name: "force", Usage: "overwrite an existing genesis.yaml",
 				}),
 				Action: func(ctx *cli.Context) error {
-					_, err := writeConfig(ctx, stdout, false)
+					_, err := writeConfig(ctx, stdout, false, time.Now())
 					return err
 				},
 			},
@@ -96,7 +97,7 @@ func newApp(stdout, stderr io.Writer) *cli.App {
 					},
 				},
 				Action: func(ctx *cli.Context) error {
-					return runGenerate(ctx.String("config"), ctx.String("out"), stdout)
+					return runGenerate(ctx.String("config"), ctx.String("out"), stdout, time.Now())
 				},
 			},
 		},
@@ -137,12 +138,14 @@ func configFlags(outUsage string) []cli.Flag {
 		},
 		&cli.StringFlag{
 			Name:  "execution-contracts",
+			Value: appconfig.ExecutionContractsProfileSystem,
 			Usage: fmt.Sprintf("execution contract predeploy profiles; comma-separated supported profiles: %s", appconfig.SupportedExecutionContractProfiles()),
 		},
 		&cli.StringSliceFlag{
 			Name:  "prefund",
 			Usage: "prefunded execution account as ADDRESS=AMOUNT; repeatable",
 		},
+		&cli.StringSliceFlag{Name: "fork-epoch", Usage: "post-genesis upgrade as FORK=EPOCH; repeatable"},
 		&cli.StringSliceFlag{Name: "consensus-param", Usage: "consensus time parameter as KEY=VALUE; repeatable"},
 		&cli.StringFlag{
 			Name:  "fork",
@@ -192,7 +195,20 @@ func configFlags(outUsage string) []cli.Flag {
 	}
 }
 
-func writeConfig(ctx *cli.Context, stdout io.Writer, requireEmpty bool) (string, error) {
+func parseAssignments(ctx *cli.Context, flag, form string, add func(string, string) error) error {
+	for _, entry := range ctx.StringSlice(flag) {
+		name, raw, ok := strings.Cut(entry, "=")
+		if !ok || name == "" {
+			return fmt.Errorf("%s %q must be %s", flag, entry, form)
+		}
+		if err := add(name, raw); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeConfig(ctx *cli.Context, stdout io.Writer, requireEmpty bool, now time.Time) (string, error) {
 	cfg := appconfig.DefaultInitConfig()
 	cfg.Network.Name = ctx.String("network-name")
 	cfg.Network.ChainID = ctx.Uint64("chain-id")
@@ -209,16 +225,16 @@ func writeConfig(ctx *cli.Context, stdout io.Writer, requireEmpty bool) (string,
 	cfg.Consensus.DepositContractAddress = ctx.String("deposit-contract-address")
 	cfg.Consensus.OutputJSON = new(ctx.Bool("output-json"))
 
+	if ctx.IsSet("fork-epoch") {
+		cfg.Consensus.ForkEpochs = make(appconfig.ForkEpochs)
+		if err := parseAssignments(ctx, "fork-epoch", "FORK=EPOCH", cfg.Consensus.ForkEpochs.Add); err != nil {
+			return "", err
+		}
+	}
 	if ctx.IsSet("consensus-param") {
 		cfg.Consensus.Params = make(appconfig.ConsensusParams)
-		for _, entry := range ctx.StringSlice("consensus-param") {
-			name, raw, ok := strings.Cut(entry, "=")
-			if !ok || name == "" {
-				return "", fmt.Errorf("consensus-param %q must be KEY=VALUE", entry)
-			}
-			if err := cfg.Consensus.Params.Add(name, raw); err != nil {
-				return "", err
-			}
+		if err := parseAssignments(ctx, "consensus-param", "KEY=VALUE", cfg.Consensus.Params.Add); err != nil {
+			return "", err
 		}
 	}
 	if ctx.IsSet("execution-contracts") {
@@ -235,7 +251,7 @@ func writeConfig(ctx *cli.Context, stdout io.Writer, requireEmpty bool) (string,
 		}
 		cfg.Execution.Prefund = prefund
 	}
-	if err := cfg.ValidateInit(); err != nil {
+	if err := cfg.ValidateInit(now); err != nil {
 		return "", err
 	}
 
@@ -248,13 +264,13 @@ func writeConfig(ctx *cli.Context, stdout io.Writer, requireEmpty bool) (string,
 }
 
 // runGenerate loads a config file and writes all genesis artifacts.
-func runGenerate(path, out string, stdout io.Writer) error {
-	cfg, err := appconfig.LoadFile(path, time.Now())
+func runGenerate(path, out string, stdout io.Writer, now time.Time) error {
+	cfg, err := appconfig.LoadFile(path, now)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
 
-	manifest, err := artifacts.Generate(cfg, out, time.Now())
+	manifest, err := artifacts.Generate(cfg, out, now)
 	if err != nil {
 		return fmt.Errorf("generate artifacts: %w", err)
 	}

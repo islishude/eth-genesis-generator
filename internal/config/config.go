@@ -99,6 +99,8 @@ type ExecutionConfig struct {
 type ConsensusConfig struct {
 	// Fork is the highest consensus fork activated at genesis.
 	Fork string `yaml:"fork"`
+	// ForkEpochs schedules successive upgrades after genesis.
+	ForkEpochs ForkEpochs `yaml:"fork_epochs,omitempty"`
 	// PresetBase selects the consensus preset consumed by eth-beacon-genesis.
 	PresetBase string `yaml:"preset_base"`
 	// Params overrides consensus time parameters by their Beacon config names.
@@ -143,6 +145,12 @@ func LoadFile(path string, now time.Time) (*Config, error) {
 	return &cfg, nil
 }
 
+func (n *NetworkConfig) resolveGenesisTime(now time.Time) {
+	if n.GenesisTime == 0 {
+		n.GenesisTime = uint64(now.Unix()) + 60
+	}
+}
+
 // ApplyDefaults fills zero-valued fields with deterministic project defaults.
 func (c *Config) ApplyDefaults(now time.Time) {
 	if c.Network.Name == "" {
@@ -151,9 +159,7 @@ func (c *Config) ApplyDefaults(now time.Time) {
 	if c.Network.ChainID == 0 {
 		c.Network.ChainID = DefaultChainID
 	}
-	if c.Network.GenesisTime == 0 {
-		c.Network.GenesisTime = uint64(now.Unix()) + 60
-	}
+	c.Network.resolveGenesisTime(now)
 	if c.Execution.GasLimit == 0 {
 		c.Execution.GasLimit = DefaultGasLimit
 	}
@@ -162,6 +168,9 @@ func (c *Config) ApplyDefaults(now time.Time) {
 	}
 	if c.Execution.BaseFeePerGas == "" {
 		c.Execution.BaseFeePerGas = DefaultBaseFeePerGas
+	}
+	if c.Execution.Contracts == nil {
+		c.Execution.Contracts = []string{ExecutionContractsProfileSystem}
 	}
 	if c.Execution.Prefund == nil {
 		c.Execution.Prefund = map[string]string{}
@@ -241,10 +250,7 @@ func (c *Config) Validate() error {
 		}
 	}
 
-	if _, ok := ForkIndex(c.Consensus.Fork); !ok {
-		return fmt.Errorf("consensus.fork %q is unsupported; supported forks: %s", c.Consensus.Fork, strings.Join(SupportedForks(), ", "))
-	}
-	if _, err := c.Consensus.ResolveTiming(); err != nil {
+	if _, err := c.ResolveForkSchedule(); err != nil {
 		return err
 	}
 	if c.Consensus.ValidatorCount == 0 {

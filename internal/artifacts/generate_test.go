@@ -4,12 +4,14 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core"
 	"github.com/ethpandaops/eth-beacon-genesis/beaconconfig"
 	"github.com/ethpandaops/eth-beacon-genesis/beaconutils"
 	"github.com/ethpandaops/go-eth2-client/spec/fulu"
@@ -87,6 +89,9 @@ func TestGenesisSSZWithCustomTiming(t *testing.T) {
 				cfg.ApplyDefaults(now)
 				cfg.Network.GenesisTime = 1_700_000_100
 				cfg.Consensus.Fork = fork
+				if fork == "fulu" {
+					cfg.Consensus.ForkEpochs = appconfig.ForkEpochs{"gloas": 4}
+				}
 				cfg.Consensus.Params = appconfig.ConsensusParams{"SLOT_DURATION_MS": 4000, "ETH1_FOLLOW_DISTANCE": 0, "MIN_VALIDATOR_WITHDRAWABILITY_DELAY": 512}
 				cfg.Consensus.ForkVersions = map[string]string{"genesis": "0x00112233", "fulu": "0x06010203", "gloas": "0x07010203"}
 				cfg.Consensus.OutputJSON = new(false)
@@ -136,6 +141,28 @@ func TestGenesisSSZWithCustomTiming(t *testing.T) {
 				}
 				hash := common.HexToHash(manifest.ExecutionGenesisHash)
 				if fork == "fulu" {
+					epoch, ok := spec.GetUint("GLOAS_FORK_EPOCH")
+					if !ok || epoch != 4 {
+						t.Fatalf("Gloas activation epoch = %d", epoch)
+					}
+					dataEL, err := os.ReadFile(filepath.Join(dir, "execution/genesis.json"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					var el core.Genesis
+					if err := json.Unmarshal(dataEL, &el); err != nil {
+						t.Fatal(err)
+					}
+					boundary := cfg.Network.GenesisTime + 4*32*4
+					if preset == "minimal" {
+						boundary = cfg.Network.GenesisTime + 4*8*4
+					}
+					if el.Config.IsAmsterdam(big.NewInt(1), boundary-1) || !el.Config.IsAmsterdam(big.NewInt(1), boundary) {
+						t.Fatalf("Amsterdam activation differs from %d", boundary)
+					}
+					if el.ToBlock().Hash() != hash || el.ToBlock().Header().SlotNumber != nil || el.ToBlock().Header().BlockAccessListHash != nil {
+						t.Fatal("expected an Osaka execution genesis matching the manifest")
+					}
 					var state fulu.BeaconState
 					if err := beaconutils.GetDynSSZ(spec).UnmarshalSSZ(&state, data); err != nil {
 						t.Fatal(err)
@@ -175,15 +202,17 @@ func TestGenesisDepositBlock(t *testing.T) {
 		profiles []string
 		deployed bool
 	}{
-		{"default", nil, false}, {"system", []string{"system"}, true}, {"none", []string{"none"}, false},
-		{"all", []string{"all"}, true}, {"utils", []string{"utils"}, false}, {"system and utils", []string{"system", "utils"}, true}, {"prefund only", nil, false},
+		{"default", nil, true}, {"system", []string{"system"}, true}, {"none", []string{"none"}, false},
+		{"all", []string{"all"}, true}, {"utils", []string{"utils"}, false}, {"system and utils", []string{"system", "utils"}, true}, {"prefund only", []string{}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := appconfig.DefaultInitConfig()
 			cfg.Network.GenesisTime = uint64(now.Unix())
 			cfg.Consensus.ValidatorCount = 1
 			cfg.Consensus.Mnemonic = "legal winner thank year wave sausage worth useful legal winner thank yellow"
-			cfg.Execution.Contracts = tc.profiles
+			if tc.profiles != nil {
+				cfg.Execution.Contracts = tc.profiles
+			}
 			if tc.name == "utils" {
 				cfg.Consensus.DepositContractAddress = "0xcA11bde05977b3631167028862bE2a173976CA11"
 			}

@@ -18,9 +18,9 @@ type chainSpecValues struct {
 
 // RenderConfig renders the consensus config.yaml consumed by eth-beacon-genesis and clients.
 func RenderConfig(cfg *appconfig.Config) (string, error) {
-	activeForkIndex, ok := appconfig.ForkIndex(cfg.Consensus.Fork)
-	if !ok {
-		return "", fmt.Errorf("unsupported fork %q", cfg.Consensus.Fork)
+	schedule, err := cfg.ResolveForkSchedule()
+	if err != nil {
+		return "", err
 	}
 
 	var b strings.Builder
@@ -44,13 +44,13 @@ func RenderConfig(cfg *appconfig.Config) (string, error) {
 	fmt.Fprintln(&b)
 
 	fmt.Fprintln(&b, "# Forking")
-	for forkIndex, fork := range appconfig.SupportedForks() {
+	for _, fork := range appconfig.SupportedForks() {
 		if fork == "phase0" {
 			continue
 		}
 		epoch := farFutureEpoch
-		if forkIndex <= activeForkIndex {
-			epoch = 0
+		if activation, ok := schedule[fork]; ok {
+			epoch = activation.Epoch
 		}
 		fmt.Fprintf(&b, "%s: %s\n", appconfig.ForkVersionField(fork), appconfig.ForkVersion(cfg.Network.ChainID, fork, cfg.Consensus.ForkVersions))
 		fmt.Fprintf(&b, "%s: %d\n", appconfig.ForkEpochField(fork), epoch)

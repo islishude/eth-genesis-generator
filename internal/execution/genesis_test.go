@@ -156,30 +156,73 @@ func TestBuildGenesisMapsDepositContractToConfiguredAddress(t *testing.T) {
 }
 
 func TestAmsterdamGenesis(t *testing.T) {
-	for _, profile := range []string{"none", "utils", "system", "all"} {
-		t.Run(profile, func(t *testing.T) {
-			var cfg appconfig.Config
-			cfg.ApplyDefaults(time.Unix(1_700_000_000, 0))
-			cfg.Consensus.Fork = "gloas"
-			cfg.Execution.Contracts = []string{profile}
-			genesis, err := BuildGenesis(&cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if genesis.Config.AmsterdamTime == nil || *genesis.Config.AmsterdamTime != 0 {
-				t.Fatal("expected Amsterdam at genesis")
-			}
-			header := genesis.ToBlock().Header()
-			if header.SlotNumber == nil || *header.SlotNumber != 0 || header.BlockAccessListHash == nil || *header.BlockAccessListHash != types.EmptyBlockAccessListHash {
-				t.Fatal("incorrect Amsterdam genesis header")
-			}
-			want := profile == "system" || profile == "all"
-			for address, code := range map[common.Address][]byte{params.BuilderDepositAddress: params.BuilderDepositCode, params.BuilderExitAddress: params.BuilderExitCode} {
-				account, ok := genesis.Alloc[address]
-				if ok != want || (ok && (account.Nonce != 1 || !bytes.Equal(account.Code, code))) {
-					t.Fatalf("unexpected builder contract at %s for %s", address, profile)
+	for _, tc := range []struct {
+		name, fork    string
+		epochs        appconfig.ForkEpochs
+		amsterdamTime *uint64
+	}{
+		{"unscheduled", "fulu", nil, nil},
+		{"epoch4", "fulu", appconfig.ForkEpochs{"gloas": 4}, new(uint64(1_700_000_060 + 4*32*12))},
+		{"genesis", "gloas", nil, new(uint64(0))},
+	} {
+		for _, profile := range []string{"none", "utils", "system", "all"} {
+			t.Run(tc.name+"/"+profile, func(t *testing.T) {
+				var cfg appconfig.Config
+				cfg.ApplyDefaults(time.Unix(1_700_000_000, 0))
+				cfg.Consensus.Fork = tc.fork
+				cfg.Consensus.ForkEpochs = tc.epochs
+				cfg.Execution.Contracts = []string{profile}
+				genesis, err := BuildGenesis(&cfg)
+				if err != nil {
+					t.Fatal(err)
 				}
-			}
-		})
+				if got := genesis.Config.AmsterdamTime; (got == nil) != (tc.amsterdamTime == nil) || (got != nil && *got != *tc.amsterdamTime) {
+					t.Fatal("unexpected Amsterdam activation time")
+				}
+				header := genesis.ToBlock().Header()
+				if tc.fork == "gloas" && (header.SlotNumber == nil || *header.SlotNumber != 0 || header.BlockAccessListHash == nil || *header.BlockAccessListHash != types.EmptyBlockAccessListHash) {
+					t.Fatal("incorrect Amsterdam genesis header")
+				}
+				want := profile == "system" || profile == "all"
+				for address, code := range map[common.Address][]byte{params.BuilderDepositAddress: params.BuilderDepositCode, params.BuilderExitAddress: params.BuilderExitCode} {
+					account, ok := genesis.Alloc[address]
+					if ok != want || (ok && (account.Nonce != 1 || !bytes.Equal(account.Code, code))) {
+						t.Fatalf("unexpected builder contract at %s for %s", address, profile)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestEarlyGenesisForkSchedule(t *testing.T) {
+	cfg := appconfig.DefaultInitConfig()
+	cfg.ApplyDefaults(time.Unix(1700000000, 0))
+	cfg.Consensus.Fork = "phase0"
+	cfg.Consensus.ForkEpochs = appconfig.ForkEpochs{"altair": 1, "bellatrix": 2, "capella": 3, "deneb": 4, "electra": 5, "fulu": 6}
+	genesis, err := BuildGenesis(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain := genesis.Config
+	for i, activation := range []*uint64{chain.ShanghaiTime, chain.CancunTime, chain.PragueTime, chain.OsakaTime} {
+		want := uint64(1700000060) + (uint64(i)+3)*384
+		if activation == nil || *activation != want {
+			t.Fatalf("EL fork %d should activate at %d", i, want)
+		}
+	}
+	header := genesis.ToBlock().Header()
+	if chain.AmsterdamTime != nil || chain.TerminalTotalDifficulty.Sign() != 0 || genesis.BlobGasUsed != nil || genesis.ExcessBlobGas != nil || header.WithdrawalsHash != nil || header.RequestsHash != nil {
+		t.Fatal("unexpected post-genesis fork fields on phase0 genesis")
+	}
+	cfg.Consensus.Fork = "deneb"
+	cfg.Consensus.ForkEpochs = nil
+	genesis, err = BuildGenesis(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	header = genesis.ToBlock().Header()
+	if genesis.Config.PragueTime != nil || genesis.Config.OsakaTime != nil || header.WithdrawalsHash == nil || header.BlobGasUsed == nil || header.RequestsHash != nil {
+		t.Fatal("expected Cancun genesis without later forks")
 	}
 }

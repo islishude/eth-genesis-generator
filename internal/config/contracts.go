@@ -34,14 +34,11 @@ func NormalizeExecutionContractProfiles(profiles []string) ([]string, error) {
 		normalized = append(normalized, profile)
 	}
 
-	if len(normalized) == 0 {
-		return nil, nil
-	}
 	if _, hasNone := seen[ExecutionContractsProfileNone]; hasNone {
 		if len(normalized) > 1 {
 			return nil, fmt.Errorf("execution.contracts profile %q cannot be combined with other profiles", ExecutionContractsProfileNone)
 		}
-		return nil, nil
+		return []string{}, nil
 	}
 	if _, hasAll := seen[ExecutionContractsProfileAll]; hasAll && len(normalized) > 1 {
 		return nil, fmt.Errorf("execution.contracts profile %q cannot be combined with other profiles", ExecutionContractsProfileAll)

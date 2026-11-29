@@ -10,8 +10,6 @@ import (
 
 	_ "embed"
 
-	"slices"
-
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -29,6 +27,8 @@ var systemContractAddresses = []string{
 	"0x0000F90827F1C53a10cb7A02335B175320002935",
 	"0x0000BBdDc7CE488642fb579F8B00f3a590007251",
 	"0x00000961Ef480Eb55e80D19ad83579A64c007002",
+	params.BuilderDepositAddress.Hex(),
+	params.BuilderExitAddress.Hex(),
 }
 
 var utilsContractAddresses = []string{
@@ -46,15 +46,10 @@ func addContractProfiles(alloc types.GenesisAlloc, cfg *appconfig.Config) error 
 		return err
 	}
 
-	systemAddresses := systemContractAddresses
-	if cfg.Consensus.Fork == "gloas" {
-		systemAddresses = append(slices.Clone(systemAddresses), params.BuilderDepositAddress.Hex(), params.BuilderExitAddress.Hex())
-	}
-
 	for _, profile := range cfg.Execution.Contracts {
 		switch profile {
 		case appconfig.ExecutionContractsProfileSystem:
-			if err := addContracts(alloc, registry, systemAddresses, cfg); err != nil {
+			if err := addContracts(alloc, registry, systemContractAddresses, cfg); err != nil {
 				return fmt.Errorf("execution.contracts profile %q: %w", profile, err)
 			}
 		case appconfig.ExecutionContractsProfileUtils:
@@ -62,7 +57,7 @@ func addContractProfiles(alloc types.GenesisAlloc, cfg *appconfig.Config) error 
 				return fmt.Errorf("execution.contracts profile %q: %w", profile, err)
 			}
 		case appconfig.ExecutionContractsProfileAll:
-			if err := addContracts(alloc, registry, systemAddresses, cfg); err != nil {
+			if err := addContracts(alloc, registry, systemContractAddresses, cfg); err != nil {
 				return fmt.Errorf("execution.contracts profile %q: %w", profile, err)
 			}
 			if err := addContracts(alloc, registry, utilsContractAddresses, cfg); err != nil {

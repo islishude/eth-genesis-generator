@@ -32,7 +32,7 @@ func TestLoadFileAppliesDefaults(t *testing.T) {
 	if !cfg.OutputJSONEnabled() {
 		t.Fatal("expected output_json default to true")
 	}
-	if len(cfg.Execution.Contracts) != 0 {
+	if len(cfg.Execution.Contracts) != 1 || cfg.Execution.Contracts[0] != ExecutionContractsProfileSystem {
 		t.Fatalf("execution contracts = %#v", cfg.Execution.Contracts)
 	}
 }
@@ -77,23 +77,23 @@ func TestLoadFileNormalizesExecutionContractProfiles(t *testing.T) {
 	}
 }
 
-func TestLoadFileTreatsExecutionContractNoneAsEmpty(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "genesis.yaml")
-	data := []byte(`execution:
-  contracts:
-    - none
-`)
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	cfg, err := LoadFile(path, time.Unix(1_700_000_000, 0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(cfg.Execution.Contracts) != 0 {
-		t.Fatalf("execution contracts = %#v", cfg.Execution.Contracts)
+func TestExplicitEmptyContractProfilesSurviveDefaults(t *testing.T) {
+	for _, profiles := range []string{"[none]", "[]"} {
+		t.Run(profiles, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "genesis.yaml")
+			if err := os.WriteFile(path, []byte("execution:\n  contracts: "+profiles+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			now := time.Unix(1700000000, 0)
+			cfg, err := LoadFile(path, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.ApplyDefaults(now)
+			if len(cfg.Execution.Contracts) != 0 {
+				t.Fatalf("explicit %s became %v", profiles, cfg.Execution.Contracts)
+			}
+		})
 	}
 }
 
