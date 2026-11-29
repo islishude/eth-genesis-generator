@@ -105,12 +105,8 @@ func Generate(cfg *appconfig.Config, outDir string, now time.Time) (*Manifest, e
 	if cfg.OutputJSONEnabled() {
 		jsonData = append(genesisResult.JSON, '\n')
 	}
-	hasDepositContract, err := execution.HasGenesisDepositContract(elGenesis)
-	if err != nil {
-		return nil, err
-	}
 	var depositBlock []byte
-	if hasDepositContract {
+	if execution.HasGenesisDepositContract(elGenesis) {
 		depositBlock = []byte("0\n")
 	}
 	for path, data := range map[string][]byte{

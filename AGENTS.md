@@ -28,10 +28,9 @@ defaults and validation in `internal/config` and artifact orchestration in
   Gloas and Amsterdam at genesis. For fork changes, verify that the decoded
   beacon state's `eth1_data.block_hash` matches the execution genesis hash.
   Check `latest_block_hash` as well for Gloas.
-- For bundled predeploy changes, update
-  [contracts.json](internal/execution/contracts.json) and
-  [contracts.md](internal/execution/contracts.md) together. Verify which
-  profiles and forks include the affected accounts.
+- For bundled predeploy changes, use the pinned Geth `params` address and code
+  definitions where available. Keep the [contract list](internal/execution/contracts.md)
+  in sync and verify the affected profiles.
 - Use a fixed genesis time and test mnemonic in deterministic tests. Treat
   `validators/` and any config containing a mnemonic as private. Keep
   generated artifacts out of commits unless the task explicitly calls for
