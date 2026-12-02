@@ -2,8 +2,10 @@ package execution
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
 	"math/big"
-	"sort"
+	"slices"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core"
@@ -59,24 +61,26 @@ func MarshalGenesis(genesis *core.Genesis) ([]byte, error) {
 }
 
 func buildAlloc(cfg *appconfig.Config) (types.GenesisAlloc, error) {
-	alloc := make(types.GenesisAlloc, len(cfg.Execution.Prefund)+len(cfg.Execution.Contracts))
+	alloc := make(types.GenesisAlloc, len(cfg.Execution.Prefund)+len(cfg.Execution.Alloc))
 	if err := addContractProfiles(alloc, cfg); err != nil {
 		return nil, err
 	}
 
-	addresses := make([]string, 0, len(cfg.Execution.Prefund))
-	for address := range cfg.Execution.Prefund {
-		addresses = append(addresses, address)
+	for _, address := range slices.SortedFunc(maps.Keys(cfg.Execution.Alloc), common.Address.Cmp) {
+		if _, exists := alloc[address]; exists {
+			return nil, fmt.Errorf("execution.alloc[%s] conflicts with a predeploy selected by execution.contracts", address)
+		}
+		alloc[address] = cfg.Execution.Alloc[address]
 	}
-	sort.Strings(addresses)
-	for _, address := range addresses {
-		balance, err := appconfig.ParseBigInt(cfg.Execution.Prefund[address])
+
+	for _, address := range slices.Sorted(maps.Keys(cfg.Execution.Prefund)) {
+		addr, balance, err := cfg.Execution.PrefundAccount(address)
 		if err != nil {
 			return nil, err
 		}
-		account := alloc[common.HexToAddress(address)]
+		account := alloc[addr]
 		account.Balance = balance
-		alloc[common.HexToAddress(address)] = account
+		alloc[addr] = account
 	}
 	return alloc, nil
 }

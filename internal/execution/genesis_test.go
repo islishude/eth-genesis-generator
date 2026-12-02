@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"math/big"
+	"strings"
 	"testing"
 	"time"
 
@@ -224,5 +225,46 @@ func TestEarlyGenesisForkSchedule(t *testing.T) {
 	header = genesis.ToBlock().Header()
 	if genesis.Config.PragueTime != nil || genesis.Config.OsakaTime != nil || header.WithdrawalsHash == nil || header.BlobGasUsed == nil || header.RequestsHash != nil {
 		t.Fatal("expected Cancun genesis without later forks")
+	}
+}
+
+func TestBuildGenesisCustomAccountConflicts(t *testing.T) {
+	deposit := common.HexToAddress("0x10000000000000000000000000000000000000ab")
+	for _, tc := range []struct {
+		profile  string
+		address  common.Address
+		prefund  bool
+		conflict string
+	}{
+		{"system", params.BeaconRootsAddress, false, "execution.contracts"},
+		{"system", deposit, false, "execution.contracts"},
+		{"utils", params.DeterministicFactoryAddress, false, "execution.contracts"},
+		{"all", params.DeterministicFactoryAddress, false, "execution.contracts"},
+		{"none", deposit, true, "execution.prefund"},
+		{"utils", deposit, false, ""},
+		{"system", params.DeterministicFactoryAddress, false, ""},
+		{"none", params.BeaconRootsAddress, false, ""},
+	} {
+		cfg := appconfig.DefaultInitConfig()
+		cfg.ApplyDefaults(time.Unix(1_700_000_000, 0))
+		cfg.Execution.Contracts = []string{tc.profile}
+		cfg.Consensus.DepositContractAddress = deposit.Hex()
+		cfg.Execution.Alloc = appconfig.AccountAlloc{tc.address: {Balance: big.NewInt(2), Nonce: 3}}
+		if tc.prefund {
+			cfg.Execution.Prefund[strings.ToLower(tc.address.Hex())] = "42"
+		}
+		g, err := BuildGenesis(cfg)
+		if tc.conflict != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.address.Hex()) || !strings.Contains(err.Error(), "execution.alloc") || !strings.Contains(err.Error(), tc.conflict) {
+				t.Errorf("profile %s: got %v, want conflict with %s for %s", tc.profile, err, tc.conflict, tc.address)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a := g.Alloc[tc.address]; a.Balance == nil || a.Balance.Cmp(big.NewInt(2)) != 0 || a.Nonce != 3 {
+			t.Errorf("profile %s: unexpected account %+v", tc.profile, a)
+		}
 	}
 }

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -71,6 +72,10 @@ func (c *Config) ValidateInit(now time.Time) error {
 
 // WriteInitConfig creates the template before any artifacts are generated.
 func WriteInitConfig(c *Config, out string, force, requireEmpty bool) (string, error) {
+	template, err := RenderInitYAML(c)
+	if err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return "", fmt.Errorf("create output directory: %w", err)
 	}
@@ -102,7 +107,7 @@ func WriteInitConfig(c *Config, out string, force, requireEmpty bool) (string, e
 	if err != nil {
 		return "", err
 	}
-	if _, err := f.WriteString(RenderInitYAML(c)); err != nil {
+	if _, err := f.WriteString(template); err != nil {
 		_ = f.Close()
 		return "", err
 	}
@@ -110,7 +115,7 @@ func WriteInitConfig(c *Config, out string, force, requireEmpty bool) (string, e
 }
 
 // RenderInitYAML renders the starter genesis.yaml with stable field and map order.
-func RenderInitYAML(c *Config) string {
+func RenderInitYAML(c *Config) (string, error) {
 	var b strings.Builder
 
 	fmt.Fprintln(&b, "network:")
@@ -146,6 +151,16 @@ func RenderInitYAML(c *Config) string {
 		}
 	}
 
+	if len(c.Execution.Alloc) == 0 {
+		fmt.Fprintln(&b, "  alloc: {}")
+	} else {
+		// JSON flow mappings are valid YAML and retain Geth's account encoding.
+		data, err := json.Marshal(c.Execution.Alloc)
+		if err != nil {
+			return "", fmt.Errorf("render execution.alloc: %w", err)
+		}
+		fmt.Fprintf(&b, "  alloc: %s\n", data)
+	}
 	fmt.Fprintln(&b)
 	fmt.Fprintln(&b, "consensus:")
 	fmt.Fprintf(&b, "  fork: %s\n", yamlPlainOrQuote(c.Consensus.Fork))
@@ -185,7 +200,7 @@ func RenderInitYAML(c *Config) string {
 	fmt.Fprintln(&b, "  #   fulu: \"0x06007e7e\"")
 	fmt.Fprintln(&b, "  #   gloas: \"0x07007e7e\"")
 
-	return b.String()
+	return b.String(), nil
 }
 
 func yamlPlainOrQuote(value string) string {

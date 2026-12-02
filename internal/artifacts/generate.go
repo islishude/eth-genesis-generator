@@ -20,6 +20,16 @@ func Generate(cfg *appconfig.Config, outDir string, now time.Time) (*Manifest, e
 	if err != nil {
 		return nil, fmt.Errorf("render consensus config: %w", err)
 	}
+	elGenesis, err := execution.BuildGenesis(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("build execution genesis: %w", err)
+	}
+	elBytes, err := execution.MarshalGenesis(elGenesis)
+	if err != nil {
+		return nil, fmt.Errorf("marshal execution genesis: %w", err)
+	}
+	elBytes = append(elBytes, '\n')
+
 	if err := ensureDirs(outDir); err != nil {
 		return nil, err
 	}
@@ -34,16 +44,6 @@ func Generate(cfg *appconfig.Config, outDir string, now time.Time) (*Manifest, e
 		}
 		generatedMnemonic = true
 	}
-
-	elGenesis, err := execution.BuildGenesis(cfg)
-	if err != nil {
-		return nil, fmt.Errorf("build execution genesis: %w", err)
-	}
-	elBytes, err := execution.MarshalGenesis(elGenesis)
-	if err != nil {
-		return nil, fmt.Errorf("marshal execution genesis: %w", err)
-	}
-	elBytes = append(elBytes, '\n')
 
 	mnemonicsBytes := consensus.RenderMnemonics(cfg, mnemonic)
 

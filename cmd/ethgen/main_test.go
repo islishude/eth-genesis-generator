@@ -65,6 +65,33 @@ func TestAllMatchesTwoStepGenesis(t *testing.T) {
 	}
 }
 
+func TestGenerateRejectsAllocConflictBeforeCreatingOutput(t *testing.T) {
+	const addr = "00000000219ab540356cbb839cbe05303d7705fa"
+	for _, tc := range []struct {
+		source, extra string
+	}{
+		{"execution.prefund", "  prefund: {0x" + strings.ToUpper(addr) + ": '42'}"},
+		{"execution.contracts", "consensus:\n  deposit_contract_address: '0x" + addr + "'"},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			dir := t.TempDir()
+			config := filepath.Join(dir, "genesis.yaml")
+			input := "execution:\n  alloc: {" + addr + ": {balance: 0}}\n" + tc.extra + "\n"
+			if err := os.WriteFile(config, []byte(input), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out := filepath.Join(dir, "out")
+			code, _, stderr := runCLI("generate", "--config", config, "--out", out)
+			if code == 0 || !strings.Contains(stderr, "execution.alloc") || !strings.Contains(stderr, tc.source) || !strings.Contains(strings.ToLower(stderr), addr) {
+				t.Fatalf("unexpected generate result %d: %s", code, stderr)
+			}
+			if _, err := os.Stat(out); !os.IsNotExist(err) {
+				t.Fatalf("invalid config created output directory: stat returned %v", err)
+			}
+		})
+	}
+}
+
 func TestAllDefaults(t *testing.T) {
 	t.Chdir(t.TempDir())
 	start := uint64(time.Now().Unix()) + 60
