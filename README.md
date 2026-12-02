@@ -53,6 +53,7 @@ For YAML, use a quoted decimal string for each amount in `execution.prefund`.
 | `network.chain_id` | Sets the execution chain ID and consensus deposit chain and network IDs. |
 | `network.genesis_time` | Sets the shared Unix genesis timestamp in seconds. Leave it at `0` to resolve it during generation. |
 | `execution.contracts` | Selects bundled contract predeploys. Defaults to `[system]`. An explicit empty list disables all predeploys. |
+| `execution.alloc` | Sets custom genesis account state by address. Defaults to an empty mapping. |
 | `consensus.fork` | Selects the consensus fork active at genesis. The default is `fulu`. |
 | `consensus.fork_epochs` | Maps each scheduled post-genesis consensus upgrade to its first active epoch. |
 | `consensus.preset_base` | Selects the consensus preset. The default is `mainnet`. Set `minimal` for clients configured for the minimal preset. |
@@ -63,6 +64,33 @@ For YAML, use a quoted decimal string for each amount in `execution.prefund`.
 To regenerate the same chain genesis and validator keys, reuse the resolved
 genesis timestamp and mnemonic with the other settings from the original run.
 Each run encrypts the keystores with a fresh password.
+
+### Custom execution accounts
+
+Edit `execution.alloc` in `genesis.yaml` before running `generate`. Each account
+requires a balance in wei. Balance (uint256) and nonce (uint64) accept decimal
+or `0x`-prefixed hexadecimal integers. Nonce defaults to zero. Omitted code,
+`""`, and `"0x"` all give the account empty bytecode.
+
+```yaml
+execution:
+  alloc:
+    "00000000219ab540356cbb839cbe05303d7705fa":
+      balance: "0x0"
+      nonce: "0x1"
+      code: ""
+    "0x1000000000000000000000000000000000000002":
+      balance: "1000000000000000000"
+      code: "0x60005400"
+      storage:
+        "0x00": "0x2a"
+```
+
+Addresses are 20 hex bytes with an optional `0x` prefix. Each address may appear
+only once in `alloc`, regardless of spelling, and must be distinct from every
+`prefund` address and every predeploy enabled by `execution.contracts`. To fund
+an enabled predeploy, use `prefund`. Storage keys and values accept up to 32
+hex bytes with an optional `0x` prefix. Short words are left-padded with zeros.
 
 ### Consensus timing
 

@@ -93,6 +93,8 @@ type ExecutionConfig struct {
 	Contracts []string `yaml:"contracts,omitempty"`
 	// Prefund maps 0x-prefixed addresses to wei balances encoded as decimal strings.
 	Prefund map[string]string `yaml:"prefund,omitempty"`
+	// Alloc supplies custom account state keyed by execution address.
+	Alloc AccountAlloc `yaml:"alloc,omitempty"`
 }
 
 // ConsensusConfig defines fields used for config.yaml, mnemonics.yaml, and beacon genesis.
@@ -242,11 +244,8 @@ func (c *Config) Validate() error {
 	}
 	sort.Strings(addresses)
 	for _, address := range addresses {
-		if err := ValidateAddress("execution.prefund address", address); err != nil {
+		if _, _, err := c.Execution.PrefundAccount(address); err != nil {
 			return err
-		}
-		if _, err := ParseBigInt(c.Execution.Prefund[address]); err != nil {
-			return fmt.Errorf("execution.prefund[%s]: %w", address, err)
 		}
 	}
 
@@ -286,6 +285,22 @@ func (c *Config) Validate() error {
 // OutputJSONEnabled returns true unless consensus.output_json is explicitly false.
 func (c *Config) OutputJSONEnabled() bool {
 	return c.Consensus.OutputJSON == nil || *c.Consensus.OutputJSON
+}
+
+// PrefundAccount resolves a prefund entry and rejects overlap with a custom account.
+func (e *ExecutionConfig) PrefundAccount(raw string) (common.Address, *big.Int, error) {
+	if err := ValidateAddress("execution.prefund address", raw); err != nil {
+		return common.Address{}, nil, err
+	}
+	addr := common.HexToAddress(raw)
+	if _, exists := e.Alloc[addr]; exists {
+		return addr, nil, fmt.Errorf("execution.alloc[%s] conflicts with execution.prefund[%s]", addr, raw)
+	}
+	balance, err := ParseBigInt(e.Prefund[raw])
+	if err != nil {
+		return addr, nil, fmt.Errorf("execution.prefund[%s]: %w", raw, err)
+	}
+	return addr, balance, nil
 }
 
 // ValidateAddress checks that a value is a 0x-prefixed Ethereum address.
