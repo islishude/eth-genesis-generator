@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"maps"
+	"math/big"
 	"slices"
 	"strings"
 
@@ -58,9 +59,9 @@ func decodeAccount(node *yaml.Node) (types.Account, error) {
 	if err := node.Load(&fields, yaml.WithKnownFields()); err != nil {
 		return account, err
 	}
-	balance, ok := gethmath.ParseBig256(fields.Balance)
-	if fields.Balance == "" || !ok || strings.ContainsAny(fields.Balance, "+-") {
-		return account, fmt.Errorf("balance must be an unsigned 256-bit decimal or hex integer")
+	balance, err := parseAllocBalance(fields.Balance)
+	if err != nil {
+		return account, fmt.Errorf("balance: %w", err)
 	}
 	account.Balance = balance
 	if fields.Nonce != nil {
@@ -80,6 +81,48 @@ func decodeAccount(node *yaml.Node) (types.Account, error) {
 	storage, err := decodeStorage(fields.Storage)
 	account.Storage = storage
 	return account, err
+}
+
+func parseAllocBalance(raw string) (*big.Int, error) {
+	amount, unit, hasUnit := strings.Cut(raw, " ")
+	if !hasUnit {
+		balance, ok := gethmath.ParseBig256(raw)
+		if raw == "" || !ok || strings.ContainsAny(raw, "+-") {
+			return nil, fmt.Errorf("must be an unsigned 256-bit wei integer or a decimal amount followed by ethers or gwei")
+		}
+		return balance, nil
+	}
+
+	unit = strings.TrimLeft(unit, " ")
+	var places int
+	switch unit {
+	case "ethers":
+		places = 18
+	case "gwei":
+		places = 9
+	default:
+		return nil, fmt.Errorf("expected ethers or gwei suffix")
+	}
+
+	whole, fraction, hasPoint := strings.Cut(amount, ".")
+	digits := whole + fraction
+	if whole == "" || (hasPoint && fraction == "") || strings.ContainsFunc(digits, func(r rune) bool {
+		return r < '0' || r > '9'
+	}) {
+		return nil, fmt.Errorf("must be an unsigned decimal amount before %s", unit)
+	}
+	fraction = strings.TrimRight(fraction, "0")
+	if len(fraction) > places {
+		return nil, fmt.Errorf("amount in %s must be a whole number of wei", unit)
+	}
+
+	// Shift the decimal point using digits so the conversion is exact.
+	wei := whole + fraction + strings.Repeat("0", places-len(fraction))
+	balance, ok := gethmath.ParseBig256(wei)
+	if !ok {
+		return nil, fmt.Errorf("amount in wei exceeds uint256")
+	}
+	return balance, nil
 }
 
 func decodeStorage(words map[*string]*string) (map[common.Hash]common.Hash, error) {

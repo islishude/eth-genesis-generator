@@ -68,9 +68,11 @@ Each run encrypts the keystores with a fresh password.
 ### Custom execution accounts
 
 Edit `execution.alloc` in `genesis.yaml` before running `generate`. Each account
-requires a balance in wei. Balance (uint256) and nonce (uint64) accept decimal
-or `0x`-prefixed hexadecimal integers. Nonce defaults to zero. Omitted code,
-`""`, and `"0x"` all give the account empty bytecode.
+requires a balance. Decimal and `0x`-prefixed hexadecimal integers represent wei.
+You can also supply a decimal amount followed by a space and `ethers` or `gwei`.
+The amount must convert exactly to a whole number of wei within the uint256 range.
+Nonce (uint64) accepts decimal and `0x`-prefixed hexadecimal integers and defaults
+to zero. Omitted code, `""`, and `"0x"` all give the account empty bytecode.
 
 ```yaml
 execution:
@@ -80,10 +82,12 @@ execution:
       nonce: "0x1"
       code: ""
     "0x1000000000000000000000000000000000000002":
-      balance: "1000000000000000000"
+      balance: "1.25 ethers"
       code: "0x60005400"
       storage:
         "0x00": "0x2a"
+    "0x1000000000000000000000000000000000000003":
+      balance: 0.5 gwei
 ```
 
 Addresses are 20 hex bytes with an optional `0x` prefix. Each address may appear
