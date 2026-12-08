@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -9,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 
 	"github.com/islishude/eth-genesis-generator/internal/artifacts"
 	appconfig "github.com/islishude/eth-genesis-generator/internal/config"
@@ -21,8 +23,13 @@ func main() {
 
 // run executes the CLI and returns the process exit code.
 func run(args []string, stdout, stderr io.Writer) int {
-	app := newApp(stdout, stderr)
-	if err := app.Run(append([]string{app.Name}, args...)); err != nil {
+	cmd := newCommand(stdout, stderr)
+	args, err := parseFlagArgs(cmd, args)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if err := cmd.Run(context.Background(), append([]string{cmd.Name}, args...)); err != nil {
 		if msg := err.Error(); msg != "" {
 			_, _ = fmt.Fprintln(stderr, msg)
 		}
@@ -34,6 +41,43 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// Preserve v2's flag syntax and stop at the first positional argument.
+// v3 otherwise accepts empty boolean values and parses flags after positionals.
+func parseFlagArgs(cmd *cli.Command, args []string) ([]string, error) {
+	flags := flag.NewFlagSet(cmd.Name, flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	var help, version bool
+	flags.BoolVar(&help, "help", false, "")
+	flags.BoolVar(&help, "h", false, "")
+	if len(cmd.Commands) != 0 {
+		flags.BoolVar(&version, "version", false, "")
+		flags.BoolVar(&version, "v", false, "")
+	}
+	for _, option := range cmd.Flags {
+		for _, name := range option.Names() {
+			if _, ok := option.(*cli.BoolFlag); ok {
+				flags.Bool(name, false, "")
+			} else {
+				flags.String(name, "", "")
+			}
+		}
+	}
+	if err := flags.Parse(args); err != nil {
+		return nil, err
+	}
+	flagCount := len(args) - flags.NArg()
+	flagArgs := args[:flagCount:flagCount]
+	subcommand := cmd.Command(flags.Arg(0))
+	if help || version || subcommand == nil {
+		return flagArgs, nil
+	}
+	subArgs, err := parseFlagArgs(subcommand, flags.Args()[1:])
+	if err != nil {
+		return nil, err
+	}
+	return append(append(flagArgs, flags.Arg(0)), subArgs...), nil
+}
+
 func buildVersion() string {
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
 		return info.Main.Version
@@ -41,17 +85,18 @@ func buildVersion() string {
 	return "(devel)"
 }
 
-func newApp(stdout, stderr io.Writer) *cli.App {
-	return &cli.App{
-		Name:                 "ethgen",
-		Version:              buildVersion(),
-		Usage:                "Generate local Ethereum PoS devnet genesis artifacts",
-		Writer:               stdout,
-		ErrWriter:            stderr,
-		HideHelpCommand:      true,
-		EnableBashCompletion: false,
-		Action: func(ctx *cli.Context) error {
-			if err := cli.ShowAppHelp(ctx); err != nil {
+func newCommand(stdout, stderr io.Writer) *cli.Command {
+	return &cli.Command{
+		Name:            "ethgen",
+		Version:         buildVersion(),
+		Usage:           "Generate local Ethereum PoS devnet genesis artifacts",
+		Writer:          stdout,
+		ErrWriter:       stderr,
+		HideHelpCommand: true,
+		// Let run report errors and return the exit code to main.
+		ExitErrHandler: func(context.Context, *cli.Command, error) {},
+		Action: func(_ context.Context, cmd *cli.Command) error {
+			if err := cli.ShowRootCommandHelp(cmd); err != nil {
 				return err
 			}
 			return cli.Exit("", 2)
@@ -61,13 +106,13 @@ func newApp(stdout, stderr io.Writer) *cli.App {
 				Name:  "all",
 				Usage: "Write genesis.yaml and generate all artifacts in a new or empty directory",
 				Flags: configFlags("new or empty directory for genesis.yaml and artifacts"),
-				Action: func(ctx *cli.Context) error {
+				Action: func(_ context.Context, cmd *cli.Command) error {
 					now := time.Now()
-					path, err := writeConfig(ctx, stdout, true, now)
+					path, err := writeConfig(cmd, stdout, true, now)
 					if err != nil {
 						return err
 					}
-					return runGenerate(path, ctx.String("out"), stdout, now)
+					return runGenerate(path, cmd.String("out"), stdout, now)
 				},
 			},
 			{
@@ -76,8 +121,8 @@ func newApp(stdout, stderr io.Writer) *cli.App {
 				Flags: append(configFlags("directory to write genesis.yaml into"), &cli.BoolFlag{
 					Name: "force", Usage: "overwrite an existing genesis.yaml",
 				}),
-				Action: func(ctx *cli.Context) error {
-					_, err := writeConfig(ctx, stdout, false, time.Now())
+				Action: func(_ context.Context, cmd *cli.Command) error {
+					_, err := writeConfig(cmd, stdout, false, time.Now())
 					return err
 				},
 			},
@@ -96,8 +141,8 @@ func newApp(stdout, stderr io.Writer) *cli.App {
 						Value: "./artifacts",
 					},
 				},
-				Action: func(ctx *cli.Context) error {
-					return runGenerate(ctx.String("config"), ctx.String("out"), stdout, time.Now())
+				Action: func(_ context.Context, cmd *cli.Command) error {
+					return runGenerate(cmd.String("config"), cmd.String("out"), stdout, time.Now())
 				},
 			},
 		},
@@ -142,11 +187,20 @@ func configFlags(outUsage string) []cli.Flag {
 			Usage: fmt.Sprintf("execution contract predeploy profiles; comma-separated supported profiles: %s", appconfig.SupportedExecutionContractProfiles()),
 		},
 		&cli.StringSliceFlag{
-			Name:  "prefund",
-			Usage: "prefunded execution account as ADDRESS=AMOUNT; repeatable",
+			Name:   "prefund",
+			Usage:  "prefunded execution account as ADDRESS=AMOUNT; repeatable",
+			Config: cli.StringConfig{TrimSpace: true},
 		},
-		&cli.StringSliceFlag{Name: "fork-epoch", Usage: "post-genesis upgrade as FORK=EPOCH; repeatable"},
-		&cli.StringSliceFlag{Name: "consensus-param", Usage: "consensus time parameter as KEY=VALUE; repeatable"},
+		&cli.StringSliceFlag{
+			Name:   "fork-epoch",
+			Usage:  "post-genesis upgrade as FORK=EPOCH; repeatable",
+			Config: cli.StringConfig{TrimSpace: true},
+		},
+		&cli.StringSliceFlag{
+			Name:   "consensus-param",
+			Usage:  "consensus time parameter as KEY=VALUE; repeatable",
+			Config: cli.StringConfig{TrimSpace: true},
+		},
 		&cli.StringFlag{
 			Name:  "fork",
 			Usage: fmt.Sprintf("consensus fork activated at genesis; supported: %s", joinForks()),
@@ -195,8 +249,8 @@ func configFlags(outUsage string) []cli.Flag {
 	}
 }
 
-func parseAssignments(ctx *cli.Context, flag, form string, add func(string, string) error) error {
-	for _, entry := range ctx.StringSlice(flag) {
+func parseAssignments(cmd *cli.Command, flag, form string, add func(string, string) error) error {
+	for _, entry := range cmd.StringSlice(flag) {
 		name, raw, ok := strings.Cut(entry, "=")
 		if !ok || name == "" {
 			return fmt.Errorf("%s %q must be %s", flag, entry, form)
@@ -208,44 +262,44 @@ func parseAssignments(ctx *cli.Context, flag, form string, add func(string, stri
 	return nil
 }
 
-func writeConfig(ctx *cli.Context, stdout io.Writer, requireEmpty bool, now time.Time) (string, error) {
+func writeConfig(cmd *cli.Command, stdout io.Writer, requireEmpty bool, now time.Time) (string, error) {
 	cfg := appconfig.DefaultInitConfig()
-	cfg.Network.Name = ctx.String("network-name")
-	cfg.Network.ChainID = ctx.Uint64("chain-id")
-	cfg.Network.GenesisTime = ctx.Uint64("genesis-time")
-	cfg.Execution.GasLimit = ctx.Uint64("gas-limit")
-	cfg.Execution.BaseFeePerGas = ctx.String("base-fee-per-gas")
-	cfg.Consensus.Fork = ctx.String("fork")
-	cfg.Consensus.PresetBase = ctx.String("preset-base")
-	cfg.Consensus.ValidatorCount = ctx.Uint64("validator-count")
-	cfg.Consensus.ValidatorBalanceGwei = ctx.Uint64("validator-balance-gwei")
-	cfg.Consensus.Mnemonic = ctx.String("mnemonic")
-	cfg.Consensus.WithdrawalAddress = ctx.String("withdrawal-address")
-	cfg.Consensus.WithdrawalPrefix = ctx.String("withdrawal-prefix")
-	cfg.Consensus.DepositContractAddress = ctx.String("deposit-contract-address")
-	cfg.Consensus.OutputJSON = new(ctx.Bool("output-json"))
+	cfg.Network.Name = cmd.String("network-name")
+	cfg.Network.ChainID = cmd.Uint64("chain-id")
+	cfg.Network.GenesisTime = cmd.Uint64("genesis-time")
+	cfg.Execution.GasLimit = cmd.Uint64("gas-limit")
+	cfg.Execution.BaseFeePerGas = cmd.String("base-fee-per-gas")
+	cfg.Consensus.Fork = cmd.String("fork")
+	cfg.Consensus.PresetBase = cmd.String("preset-base")
+	cfg.Consensus.ValidatorCount = cmd.Uint64("validator-count")
+	cfg.Consensus.ValidatorBalanceGwei = cmd.Uint64("validator-balance-gwei")
+	cfg.Consensus.Mnemonic = cmd.String("mnemonic")
+	cfg.Consensus.WithdrawalAddress = cmd.String("withdrawal-address")
+	cfg.Consensus.WithdrawalPrefix = cmd.String("withdrawal-prefix")
+	cfg.Consensus.DepositContractAddress = cmd.String("deposit-contract-address")
+	cfg.Consensus.OutputJSON = new(cmd.Bool("output-json"))
 
-	if ctx.IsSet("fork-epoch") {
+	if cmd.IsSet("fork-epoch") {
 		cfg.Consensus.ForkEpochs = make(appconfig.ForkEpochs)
-		if err := parseAssignments(ctx, "fork-epoch", "FORK=EPOCH", cfg.Consensus.ForkEpochs.Add); err != nil {
+		if err := parseAssignments(cmd, "fork-epoch", "FORK=EPOCH", cfg.Consensus.ForkEpochs.Add); err != nil {
 			return "", err
 		}
 	}
-	if ctx.IsSet("consensus-param") {
+	if cmd.IsSet("consensus-param") {
 		cfg.Consensus.Params = make(appconfig.ConsensusParams)
-		if err := parseAssignments(ctx, "consensus-param", "KEY=VALUE", cfg.Consensus.Params.Add); err != nil {
+		if err := parseAssignments(cmd, "consensus-param", "KEY=VALUE", cfg.Consensus.Params.Add); err != nil {
 			return "", err
 		}
 	}
-	if ctx.IsSet("execution-contracts") {
-		contracts, err := appconfig.ParseExecutionContractProfiles(ctx.String("execution-contracts"))
+	if cmd.IsSet("execution-contracts") {
+		contracts, err := appconfig.ParseExecutionContractProfiles(cmd.String("execution-contracts"))
 		if err != nil {
 			return "", err
 		}
 		cfg.Execution.Contracts = contracts
 	}
-	if ctx.IsSet("prefund") {
-		prefund, err := appconfig.ParsePrefundEntries(ctx.StringSlice("prefund"))
+	if cmd.IsSet("prefund") {
+		prefund, err := appconfig.ParsePrefundEntries(cmd.StringSlice("prefund"))
 		if err != nil {
 			return "", err
 		}
@@ -255,7 +309,7 @@ func writeConfig(ctx *cli.Context, stdout io.Writer, requireEmpty bool, now time
 		return "", err
 	}
 
-	path, err := appconfig.WriteInitConfig(cfg, ctx.String("out"), ctx.Bool("force"), requireEmpty)
+	path, err := appconfig.WriteInitConfig(cfg, cmd.String("out"), cmd.Bool("force"), requireEmpty)
 	if err != nil {
 		return "", err
 	}

@@ -16,10 +16,87 @@ import (
 	appconfig "github.com/islishude/eth-genesis-generator/internal/config"
 )
 
+func TestRunHelpVersionAndUsageErrors(t *testing.T) {
+	tests := []struct {
+		name       string
+		args       []string
+		wantCode   int
+		wantStdout string
+		wantStderr string
+	}{
+		{name: "no arguments", wantCode: 2, wantStdout: "USAGE:"},
+		{name: "root help", args: []string{"--help"}, wantStdout: "USAGE:"},
+		{name: "command help", args: []string{"generate", "--help"}, wantStdout: "--config"},
+		{name: "version", args: []string{"--version"}, wantStdout: buildVersion()},
+		{name: "required config", args: []string{"generate"}, wantCode: 1, wantStdout: "--config", wantStderr: "config"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, stdout, stderr := runCLI(tt.args...)
+			if code != tt.wantCode || !strings.Contains(stdout, tt.wantStdout) {
+				t.Fatalf("exit = %d, stdout = %q, stderr = %q", code, stdout, stderr)
+			}
+			if tt.wantStderr == "" && stderr != "" || !strings.Contains(stderr, tt.wantStderr) {
+				t.Fatalf("stderr = %q, want %q", stderr, tt.wantStderr)
+			}
+		})
+	}
+}
+
+func TestInitRejectsInvalidFlagsBeforeWriting(t *testing.T) {
+	for _, arg := range []string{"-?", "--output-json="} {
+		t.Run(arg, func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "devnet")
+			if code, _, stderr := runCLI("init", "--out", out, arg); code != 1 || stderr == "" {
+				t.Fatalf("exit = %d, stderr = %q", code, stderr)
+			}
+			if _, err := os.Stat(out); !os.IsNotExist(err) {
+				t.Fatalf("invalid flag created the output directory or stat failed: %v", err)
+			}
+		})
+	}
+}
+
+func TestInitRequiresExplicitForceToOverwrite(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "empty force value", args: []string{"--force="}},
+		{name: "force after positional argument", args: []string{"unused", "--force"}},
+		{name: "force with leading whitespace", args: []string{" --force"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := t.TempDir()
+			path := filepath.Join(out, "genesis.yaml")
+			original := []byte("original template\n")
+			if err := os.WriteFile(path, original, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			args := append([]string{"init", "--out", out}, tt.args...)
+			if code, _, stderr := runCLI(args...); code != 1 || !strings.Contains(stderr, "force") {
+				t.Fatalf("exit = %d, stderr = %q", code, stderr)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(data, original) {
+				t.Fatal("expected existing template to remain intact")
+			}
+		})
+	}
+}
+
 func TestAllMatchesTwoStepGenesis(t *testing.T) {
 	one, two := t.TempDir(), t.TempDir()
 	flags := []string{"--chain-id", "12345", "--genesis-time", "1700000100", "--validator-count", "1", "--mnemonic", "legal winner thank year wave sausage worth useful legal winner thank yellow"}
-	flags = append(flags, "--fork", "electra", "--fork-epoch", "fulu=2", "--fork-epoch", "gloas=4", "--consensus-param", "SLOT_DURATION_MS=08000", "--consensus-param", "ETH1_FOLLOW_DISTANCE=0")
+	flags = append(flags,
+		"--fork", "electra",
+		"--fork-epoch", " fulu=2, gloas=4 ",
+		"--consensus-param", " SLOT_DURATION_MS=08000, ETH1_FOLLOW_DISTANCE=0 ",
+	)
 	for _, args := range [][]string{
 		append([]string{"all", "--out", one}, flags...),
 		append([]string{"init", "--out", two}, flags...),
@@ -240,8 +317,7 @@ func TestRunInitFlagOverrides(t *testing.T) {
 		"--gas-limit", "123456",
 		"--base-fee-per-gas", "42",
 		"--execution-contracts", "system,utils",
-		"--prefund", "0x1000000000000000000000000000000000000002=10",
-		"--prefund", "0x1000000000000000000000000000000000000003=20",
+		"--prefund", " 0x1000000000000000000000000000000000000002=10, 0x1000000000000000000000000000000000000003=20 ",
 		"--fork", "deneb",
 		"--preset-base", "minimal",
 		"--validator-count", "4",
