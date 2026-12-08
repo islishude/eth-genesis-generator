@@ -65,6 +65,7 @@ func TestAccountAllocBalanceUnits(t *testing.T) {
 	const addr = "0x1000000000000000000000000000000000000002"
 	for _, tc := range []struct{ input, want string }{
 		{`"1.25 ethers"`, "1250000000000000000"},
+		{`"1.1000 ethers"`, "1100000000000000000"},
 		{"0.5 gwei", "500000000"},
 		{`"2  gwei"`, "2000000000"},
 		{"0 ethers", "0"},
