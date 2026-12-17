@@ -38,9 +38,13 @@ Run all checks that apply to the change. If a check is blocked, continue
 with independent checks and report what remains unverified and why.
 
 - **Go** — Run `gofmt -w -s . && go fix ./...` and, for dependency changes,
-  `go mod tidy`. Run `make build`, `make check`, `make lint`, and `make test`.
+  `go mod tidy`. Run `make all` for build, check, lint, and test.
+  Use `make format` to apply the configured formatters.
 - **CLI or artifact generation** — Run `make smoke` to exercise the default
   `init` → `generate` workflow in a temporary directory.
+- **Docker or Compose** — Run `bash example/smoke-test.sh` for first block
+  production. Use `--finalized` for the full Fulu genesis and finality check
+  used on main and release tags. See [smoke tests](example/example.md#smoke-tests).
 - **Forks** — Generate and decode beacon genesis SSZ for both `mainnet` and
   `minimal`. Compare `eth1_data.block_hash` with the execution genesis hash.
   For Gloas genesis, also compare `latest_block_hash`. For scheduled upgrades,

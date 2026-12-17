@@ -8,6 +8,14 @@ on:
     branches:
       - "main"
   workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -18,11 +26,12 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
-      - name: Golangci-lint
+      - name: Install golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
           version: latest
-      - run: make build
+          install-only: true
+      - run: make smoke
       - run: make check
       - run: make lint
       - run: make test
@@ -45,5 +54,10 @@ jobs:
         run: |
           docker run --name test --rm ethgen:local --help
       - name: Smoke test the Compose example
+        if: github.event_name == 'pull_request'
         timeout-minutes: 10
         run: bash example/smoke-test.sh --no-build
+      - name: Verify Compose genesis and finality
+        if: github.event_name != 'pull_request'
+        timeout-minutes: 30
+        run: bash example/smoke-test.sh --no-build --finalized

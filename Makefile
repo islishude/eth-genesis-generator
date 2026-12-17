@@ -4,20 +4,22 @@ BIN_DIR := bin
 BIN := $(BIN_DIR)/$(APP)
 GO_PACKAGES := ./...
 
-.PHONY: all help build test lint format tidy check smoke clean
+.PHONY: all help build install test lint format check smoke clean
 
 help:
 	@printf '%s\n' \
 		'Targets:' \
-		'  build   Build the CLI into $(BIN)' \
-		'  test    Run Go tests' \
-		'  lint    Run go vet' \
-		'  format  Run gofmt on cmd and internal packages' \
-		'  check   Run format, tidy check' \
-		'  smoke   Run init+generate in a temporary directory' \
-		'  clean   Remove build output'
+		'  all      Build, check, lint and test without rewriting sources' \
+		'  build    Build the CLI into $(BIN)' \
+		'  install  Install the CLI with go install' \
+		'  test     Run Go tests' \
+		'  lint     Run go vet and golangci-lint' \
+		'  format   Apply golangci-lint formatters' \
+		'  check    Check formatting and module files' \
+		'  smoke    Build and run init + generate in a temporary directory' \
+		'  clean    Remove build output'
 
-all: build lint format test
+all: build check lint test
 
 build:
 	@mkdir -p $(BIN_DIR)
@@ -38,13 +40,14 @@ format:
 
 check:
 	golangci-lint fmt -d .
-	go mod tidy -diff 
+	go mod tidy -diff
 
-smoke:
-	@tmpdir=$$(mktemp -d); \
-	echo "using $$tmpdir"; \
-	go run $(CMD) init --out "$$tmpdir/devnet"; \
-	go run $(CMD) generate --config "$$tmpdir/devnet/genesis.yaml" --out "$$tmpdir/artifacts"; \
+smoke: build
+	@set -eu; \
+	tmpdir=$$(mktemp -d); \
+	trap 'rm -rf "$$tmpdir"' EXIT; \
+	$(BIN) init --out "$$tmpdir/devnet"; \
+	$(BIN) generate --config "$$tmpdir/devnet/genesis.yaml" --out "$$tmpdir/artifacts"; \
 	test -s "$$tmpdir/artifacts/execution/genesis.json"; \
 	test -s "$$tmpdir/artifacts/consensus/genesis.ssz"; \
 	test -s "$$tmpdir/artifacts/manifest.json"

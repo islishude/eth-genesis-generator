@@ -236,8 +236,31 @@ go tool github.com/ethereum/go-ethereum/cmd/geth init \
   --datadir "$geth_datadir" ./devnet/execution/genesis.json
 ```
 
-Run `make test` for the Go test suite and `make smoke` to exercise
-`init` and `generate` in a temporary directory. The `make lint` and
-`make check` targets require `golangci-lint`.
+CI uses the latest golangci-lint release. Install it and put its binary on your PATH.
+
+```sh
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+make all smoke
+```
+
+`make all` builds the CLI, checks formatting and module files, runs vet and
+lint, and runs the Go tests. Use `make format` to apply formatting changes.
+`make smoke` builds the CLI and exercises `init` and `generate` in separate
+directories. It checks both genesis files and the manifest, then removes
+the temporary directory even on failure.
+
+### CI and image releases
+
+Pull requests to `main` run the Go checks and the [Compose smoke test](example/example.md#smoke-tests)
+through the first post-genesis block. A new push to the same PR cancels the
+previous run. Pushes to `main`, manual test runs and version tags run the
+extended Fulu check with four-second slots. To reproduce it locally, run
+`bash example/smoke-test.sh --finalized`. It checks genesis data against the
+manifest and matches a finalized Beacon payload to the canonical Reth block.
+
+Tags matching `v[0-9]+.[0-9]+.[0-9]+*` (for example, `v0.1.0`) run the
+checks on the tagged commit before building native Linux amd64 and arm64
+images. Each image must run `--help` by digest before the release workflow
+publishes the multi-platform tag to GHCR and checks its platform list.
 
 [MIT License](LICENSE)
