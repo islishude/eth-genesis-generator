@@ -1,49 +1,51 @@
 # AGENTS.md
 
-These instructions apply throughout the repository. `ethgen` generates a
-matched execution and consensus genesis for local Ethereum PoS devnets.
-See [README.md](README.md) for CLI examples, configuration keys, and the
-artifact layout.
+`ethgen` generates execution and consensus genesis artifacts for the same
+local Ethereum PoS devnet. Both layers must agree on genesis time, execution
+block hash, and fork activation times. See the [README](README.md) for CLI
+examples, configuration keys, and output paths.
 
 ## CLI contracts
 
-Keep argument parsing and command wiring in `cmd/ethgen`. Put configuration
-defaults and validation in `internal/config` and artifact orchestration in
-`internal/artifacts`.
+Keep command wiring in `cmd/ethgen`, defaults and validation in
+`internal/config`, and artifact orchestration in `internal/artifacts`.
 
-- `init` validates inputs before writing and writes only `<out>/genesis.yaml`.
-  Accept `genesis_time: 0` in the template. Require `--force` to replace an
-  existing template.
+- `init` validates before writing and creates only `<out>/genesis.yaml`.
+  Require `--force` to replace it. Allow `network.genesis_time: 0` in the
+  template and resolve it during generation.
 - `generate` reads the supplied `--config` and writes artifacts to `--out`.
-  Preserve this workflow when changing template flags or `init`.
-- `all` writes the config and generates artifacts in a new or empty output
-  directory. Keep its template flags aligned with `init`.
+  The config and output may be in different directories.
+- `all` writes the config and generates artifacts in a new or empty directory.
+  Keep its template flags aligned with `init`.
 
 ## Genesis and validator invariants
 
-- Build execution genesis with go-ethereum types in `internal/execution`.
-  Generate the beacon state and SSZ through `eth-beacon-genesis` in
-  `internal/consensus`.
-- Keep Fulu and Osaka as the defaults. Selecting Gloas explicitly activates
-  Gloas and Amsterdam at genesis. For fork changes, verify that the decoded
-  beacon state's `eth1_data.block_hash` matches the execution genesis hash.
-  Check `latest_block_hash` as well for Gloas.
-- For bundled predeploy changes, use the pinned Geth `params` address and code
-  definitions where available. Keep the [contract list](internal/execution/contracts.md)
-  in sync and verify the affected profiles.
-- Use a fixed genesis time and test mnemonic in deterministic tests. Treat
-  `validators/` and any config containing a mnemonic as private. Keep
-  generated artifacts out of commits unless the task explicitly calls for
-  fixtures.
+- Build execution genesis with go-ethereum types in `internal/execution` and
+  beacon state and SSZ with `eth-beacon-genesis` in `internal/consensus`.
+- Default to Fulu/Osaka. Selecting `--fork gloas` activates Gloas/Amsterdam
+  at genesis. Scheduling `--fork fulu --fork-epoch gloas=4` keeps Fulu/Osaka
+  at genesis and activates Amsterdam at the first slot of epoch 4.
+- For bundled predeploys, use the pinned Geth `params` addresses and code
+  where available. Update the [contract list](internal/execution/contracts.md)
+  and verify the affected profiles.
+- Use a fixed genesis time and test mnemonic in deterministic tests. Keep
+  `validators/` and configs containing mnemonics private. Commit generated
+  artifacts only when the task explicitly requires fixtures.
 
 ## Verification
 
-- For Go changes, run `gofmt -w -s . && go fix ./...`. Run `go mod tidy`
-  after dependency changes. The Go CI checks are `make build`,
-  `make check`, `make lint`, and `make test`.
-- For changes to CLI or artifact generation, run `make smoke` to exercise the
-  default `init` and `generate` workflow in a temporary directory.
-- For fork changes, generate and decode beacon genesis SSZ with both
-  `mainnet` and `minimal` presets. For execution genesis changes, import
-  the generated file into a fresh data directory with the module-pinned
-  Geth using the command in [Verify and develop](README.md#verify-and-develop).
+Run all checks that apply to the change. If a check is blocked, continue
+with independent checks and report what remains unverified and why.
+
+- **Go** — Run `gofmt -w -s . && go fix ./...` and, for dependency changes,
+  `go mod tidy`. Run `make build`, `make check`, `make lint`, and `make test`.
+- **CLI or artifact generation** — Run `make smoke` to exercise the default
+  `init` → `generate` workflow in a temporary directory.
+- **Forks** — Generate and decode beacon genesis SSZ for both `mainnet` and
+  `minimal`. Compare `eth1_data.block_hash` with the execution genesis hash.
+  For Gloas genesis, also compare `latest_block_hash`. For scheduled upgrades,
+  check activation immediately before and at the expected timestamp using
+  the preset's slots per epoch and configured slot duration. See
+  [TestGenesisSSZWithCustomTiming](internal/artifacts/generate_test.go).
+- **Execution genesis** — Import the generated `execution/genesis.json` into
+  a fresh data directory using the [module-pinned Geth command](README.md#verify-and-develop).
