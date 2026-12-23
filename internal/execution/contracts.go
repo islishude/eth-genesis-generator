@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"maps"
 	"math/big"
+	"slices"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core"
@@ -21,15 +23,16 @@ type predeploy struct {
 }
 
 func systemContracts(depositAddress common.Address) []predeploy {
-	return []predeploy{
-		{depositAddress, validatorDepositCode, depositContractStorage()},
-		{params.BeaconRootsAddress, params.BeaconRootsCode, nil},
-		{params.HistoryStorageAddress, params.HistoryStorageCode, nil},
-		{params.ConsolidationQueueAddress, params.ConsolidationQueueCode, nil},
-		{params.WithdrawalQueueAddress, params.WithdrawalQueueCode, nil},
-		{params.BuilderDepositAddress, params.BuilderDepositCode, nil},
-		{params.BuilderExitAddress, params.BuilderExitCode, nil},
+	// Geth supplies both the runtimes and constructor storage (EIP-8483).
+	alloc := core.SystemContractAllocs()
+	delete(alloc, params.DeterministicFactoryAddress) // Bundled with utils.
+
+	contracts := []predeploy{{depositAddress, validatorDepositCode, depositContractStorage()}}
+	for _, address := range slices.SortedFunc(maps.Keys(alloc), common.Address.Cmp) {
+		account := alloc[address]
+		contracts = append(contracts, predeploy{address, account.Code, account.Storage})
 	}
+	return contracts
 }
 
 // The deposit contract's constructor initializes zero_hashes[1..31].

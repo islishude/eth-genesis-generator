@@ -196,12 +196,18 @@ Genesis validators are included directly in the beacon state. Every genesis fork
 
 | Profile | Contracts |
 | --- | --- |
-| `system` | System contracts, including the validator deposit contract at `consensus.deposit_contract_address`. This includes the EIP-8282 builder deposit and exit contracts. |
+| `system` | System contracts, including the validator deposit contract at `consensus.deposit_contract_address`, EIP-8282 builder deposit and exit contracts, and EIP-8483 validator and builder registration contracts. |
 | `utils` | Utility contracts such as Multicall3 and Permit2. |
 | `all` | Both groups. |
 | `none` | Empty set of predeploys. |
 
-Regenerating an older configuration that omitted `execution.contracts` now includes the system contracts and changes the genesis hash. Existing templates with an explicit `contracts: []` continue to produce an empty predeploy set.
+With Geth v1.17.12, `system` (the default) and `all` reserve two new EIP-8483
+addresses. Generation fails if `execution.alloc` or
+`consensus.deposit_contract_address` uses either address. Use `execution.prefund`
+to fund these contracts while preserving their code and initial storage.
+The new predeploys change the execution genesis hash. Regenerate execution and
+consensus artifacts together for a new devnet.
+An explicit `contracts: []` continues to disable all predeploys.
 
 Pass profiles as a comma-separated flag such as `--execution-contracts system,utils`,
 or use a YAML list such as `contracts: [system, utils]` under `execution`.
