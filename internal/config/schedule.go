@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ethereum/go-ethereum/params"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -37,8 +38,11 @@ func (e *ForkEpochs) UnmarshalYAML(n *yaml.Node) error {
 // ForkSchedule contains active and scheduled forks.
 type ForkSchedule map[string]ForkActivation
 
-// ForkActivation uses zero for both fields when the fork starts at genesis.
-type ForkActivation struct{ Epoch, Timestamp uint64 }
+// ForkActivation uses epoch and timestamp zero for forks active at genesis.
+type ForkActivation struct {
+	Epoch, Timestamp uint64
+	BlobConfig       *params.BlobConfig // Set only for blob-parameter-only forks.
+}
 
 func (s ForkSchedule) Timestamp(fork string) *uint64 {
 	activation, ok := s[fork]
@@ -90,11 +94,25 @@ func (c *Config) ResolveForkSchedule() (ForkSchedule, error) {
 		if epoch <= previous || epoch == math.MaxUint64 {
 			return nil, fmt.Errorf("consensus.fork_epochs.%s must be greater than %d and below the far future epoch", name, previous)
 		}
-		if epoch > (math.MaxUint64-c.Network.GenesisTime)/epochSeconds {
-			return nil, fmt.Errorf("consensus.fork_epochs.%s overflows the activation timestamp", name)
+		activation, err := c.activation(epoch, epochSeconds)
+		if err != nil {
+			return nil, fmt.Errorf("consensus.fork_epochs.%s: %w", name, err)
 		}
-		schedule[name] = ForkActivation{Epoch: epoch, Timestamp: c.Network.GenesisTime + epoch*epochSeconds}
+		schedule[name] = activation
 		previous = epoch
 	}
+	if err := c.resolveBlobForks(schedule, epochSeconds); err != nil {
+		return nil, err
+	}
 	return schedule, nil
+}
+
+func (c *Config) activation(epoch, epochSeconds uint64) (ForkActivation, error) {
+	if epoch == 0 {
+		return ForkActivation{}, nil
+	}
+	if epoch > (math.MaxUint64-c.Network.GenesisTime)/epochSeconds {
+		return ForkActivation{}, fmt.Errorf("epoch %d overflows the activation timestamp", epoch)
+	}
+	return ForkActivation{Epoch: epoch, Timestamp: c.Network.GenesisTime + epoch*epochSeconds}, nil
 }

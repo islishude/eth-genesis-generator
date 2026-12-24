@@ -103,6 +103,8 @@ type ConsensusConfig struct {
 	Fork string `yaml:"fork"`
 	// ForkEpochs schedules successive upgrades after genesis.
 	ForkEpochs ForkEpochs `yaml:"fork_epochs,omitempty"`
+	// BlobSchedule schedules optional blob parameter changes independently of fork versions.
+	BlobSchedule BlobSchedule `yaml:"blob_schedule,omitempty"`
 	// PresetBase selects the consensus preset consumed by eth-beacon-genesis.
 	PresetBase string `yaml:"preset_base"`
 	// Params overrides consensus time parameters by their Beacon config names.

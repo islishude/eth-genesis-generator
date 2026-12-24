@@ -110,12 +110,16 @@ func buildChainConfig(cfg *appconfig.Config, schedule appconfig.ForkSchedule) *p
 		CancunTime:              schedule.Timestamp("deneb"),
 		PragueTime:              schedule.Timestamp("electra"),
 		OsakaTime:               schedule.Timestamp("fulu"),
+		BPO1Time:                schedule.Timestamp("bpo1"),
+		BPO2Time:                schedule.Timestamp("bpo2"),
 		AmsterdamTime:           schedule.Timestamp("gloas"),
 		DepositContractAddress:  common.HexToAddress(cfg.Consensus.DepositContractAddress),
 		Ethash:                  nil,
 		BlobScheduleConfig: &params.BlobScheduleConfig{
 			Cancun: params.DefaultCancunBlobConfig,
 			Prague: params.DefaultPragueBlobConfig,
+			BPO1:   schedule["bpo1"].BlobConfig,
+			BPO2:   schedule["bpo2"].BlobConfig,
 		},
 	}
 }
