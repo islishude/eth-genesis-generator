@@ -95,12 +95,15 @@ func TestAllMatchesTwoStepGenesis(t *testing.T) {
 	flags = append(flags,
 		"--fork", "electra",
 		"--fork-epoch", " fulu=2, gloas=4 ",
+		"--bpo2", "epoch=4, target=16, max=24, base_fee_update_fraction=13000000",
+		"--bpo1", "epoch=2",
 		"--consensus-param", " SLOT_DURATION_MS=08000, ETH1_FOLLOW_DISTANCE=0 ",
 	)
+	template := t.TempDir()
 	for _, args := range [][]string{
 		append([]string{"all", "--out", one}, flags...),
-		append([]string{"init", "--out", two}, flags...),
-		{"generate", "--config", filepath.Join(two, "genesis.yaml"), "--out", two},
+		append([]string{"init", "--out", template}, flags...),
+		{"generate", "--config", filepath.Join(template, "genesis.yaml"), "--out", two},
 	} {
 		if code, _, stderr := runCLI(args...); code != 0 {
 			t.Fatalf("%s: %s", args[0], stderr)
@@ -113,10 +116,17 @@ func TestAllMatchesTwoStepGenesis(t *testing.T) {
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("config mode = %v", info.Mode().Perm())
 	}
-	for _, dir := range []string{one, two} {
+	for _, dir := range []string{one, template} {
 		consensus := readInitConfig(t, dir).Consensus
 		if !maps.Equal(consensus.ForkEpochs, appconfig.ForkEpochs{"fulu": 2, "gloas": 4}) {
 			t.Fatalf("template fork epochs = %v", consensus.ForkEpochs)
+		}
+		wantBlobs := appconfig.BlobSchedule{
+			"bpo1": {"epoch": 2},
+			"bpo2": {"epoch": 4, "target": 16, "max": 24, "base_fee_update_fraction": 13000000},
+		}
+		if !maps.EqualFunc(consensus.BlobSchedule, wantBlobs, maps.Equal) {
+			t.Fatalf("template blob schedule = %v", consensus.BlobSchedule)
 		}
 		overrides := consensus.Params
 		if !maps.Equal(overrides, appconfig.ConsensusParams{"SLOT_DURATION_MS": 8000, "ETH1_FOLLOW_DISTANCE": 0}) {
@@ -127,8 +137,10 @@ func TestAllMatchesTwoStepGenesis(t *testing.T) {
 	if got.ChainID != 12345 || got.ExecutionGenesisHash == "" || got.ExecutionGenesisHash != want.ExecutionGenesisHash {
 		t.Fatal("unexpected chain ID or execution genesis hash")
 	}
-	if got.ArtifactHashes["consensus/config.yaml"] == "" || got.ArtifactHashes["consensus/config.yaml"] != want.ArtifactHashes["consensus/config.yaml"] {
-		t.Fatal("Beacon configs differ")
+	for _, path := range []string{"consensus/config.yaml", "execution/genesis.json"} {
+		if got.ArtifactHashes[path] == "" || got.ArtifactHashes[path] != want.ArtifactHashes[path] {
+			t.Fatalf("%s differs", path)
+		}
 	}
 	readSSZ := func(dir string) []byte {
 		data, err := os.ReadFile(filepath.Join(dir, "consensus", "genesis.ssz"))
@@ -481,6 +493,14 @@ func TestRunInitValidationErrors(t *testing.T) {
 	}{
 		{
 			name: "duplicate fork epoch", args: []string{"--fork-epoch", "gloas=4", "--fork-epoch", "GLOAS=5"}, wantStderr: "duplicate consensus.fork_epochs.gloas",
+		}, {
+			name: "duplicate BPO field", args: []string{"--bpo1", "epoch=0", "--bpo1", "epoch=4"}, wantStderr: "duplicate epoch",
+		}, {
+			name: "missing BPO epoch", args: []string{"--bpo2", "max=24"}, wantStderr: "bpo2.epoch is required",
+		}, {
+			name: "invalid BPO override", args: []string{"--bpo2", "epoch=4,max=12"}, wantStderr: "target 14 exceeds max 12",
+		}, {
+			name: "BPO is not a versioned fork", args: []string{"--fork-epoch", "bpo1=2"}, wantStderr: "unknown consensus.fork_epochs",
 		}, {
 			name:       "unknown timing preset",
 			args:       []string{"--preset-base", "Minimal", "--consensus-param", "SECONDS_PER_SLOT=4"},

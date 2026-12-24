@@ -67,6 +67,17 @@ func RenderConfig(cfg *appconfig.Config) (string, error) {
 	fmt.Fprintln(&b)
 	writeChainSpec(&b, cfg, timing)
 
+	fmt.Fprintln(&b, "# Blob scheduling")
+	if len(cfg.Consensus.BlobSchedule) == 0 {
+		fmt.Fprintln(&b, "BLOB_SCHEDULE: []")
+	} else {
+		fmt.Fprintln(&b, "BLOB_SCHEDULE:")
+		for _, name := range cfg.Consensus.BlobSchedule.Names() {
+			fork := schedule[name]
+			fmt.Fprintf(&b, "  - EPOCH: %d\n    MAX_BLOBS_PER_BLOCK: %d\n", fork.Epoch, fork.BlobConfig.Max)
+		}
+	}
+
 	return b.String(), nil
 }
 
@@ -130,9 +141,6 @@ func writeChainSpec(b *strings.Builder, cfg *appconfig.Config, timing *appconfig
 	fmt.Fprintln(b, "MAX_REQUEST_INCLUSION_LIST: 16")
 	fmt.Fprintln(b, "MAX_BYTES_PER_INCLUSION_LIST: 8192")
 	fmt.Fprintln(b)
-
-	fmt.Fprintln(b, "# Blob scheduling")
-	fmt.Fprintln(b, "BLOB_SCHEDULE: []")
 }
 
 func chainSpecForPreset(presetBase string) chainSpecValues {

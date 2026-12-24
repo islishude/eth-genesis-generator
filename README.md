@@ -56,6 +56,7 @@ For YAML, use a quoted decimal string for each amount in `execution.prefund`.
 | `execution.alloc` | Sets custom genesis account state by address. Defaults to an empty mapping. |
 | `consensus.fork` | Selects the consensus fork active at genesis. The default is `fulu`. |
 | `consensus.fork_epochs` | Maps each scheduled post-genesis consensus upgrade to its first active epoch. |
+| `consensus.blob_schedule` | Schedules [BPO1 and BPO2](#blob-parameter-only-forks) and overrides their blob parameters. Both are disabled by default. |
 | `consensus.preset_base` | Selects the consensus preset. The default is `mainnet`. Set `minimal` for clients configured for the minimal preset. |
 | `consensus.validator_count` | Sets the number of validators included in the beacon genesis state. |
 | `consensus.mnemonic` | Supplies a BIP-39 mnemonic for validator key derivation. Leave it empty to generate a new one. |
@@ -179,6 +180,54 @@ total difficulty zero.
 Earlier releases activated Osaka at genesis even for older CL forks.
 Regenerating such a configuration now aligns the EL header with the selected
 CL fork and can change the genesis hash.
+
+### Blob parameter only forks
+
+Use `consensus.blob_schedule` to change blob parameters independently of
+consensus fork versions. For example, start Fulu with BPO1 defaults and
+raise the target to 16 blobs and the limit to 24 at the start of epoch 4.
+
+```yaml
+consensus:
+  fork: fulu
+  blob_schedule:
+    bpo1:
+      epoch: 0
+    bpo2:
+      epoch: 4
+      target: 16
+      max: 24
+```
+
+The equivalent flags work with both `init` and `all`.
+
+```sh
+./bin/ethgen all --out ./blob-devnet --fork fulu \
+  --bpo1 epoch=0 --bpo2 epoch=4,target=16,max=24
+```
+
+Each entry requires an explicit `epoch`. Use `0` for genesis or omit an entry
+to leave that fork disabled. You can enable BPO2 alone. When both are
+enabled, BPO1 must precede BPO2. Each activation must be at or after
+Fulu/Osaka and, if Gloas/Amsterdam is enabled, at or before that upgrade.
+With Gloas at genesis, you can enable one BPO at epoch 0.
+
+Each omitted parameter keeps its default from the pinned Geth version.
+
+| Parameter | BPO1 | BPO2 | Allowed values |
+| --- | ---: | ---: | --- |
+| `target` | 10 | 14 | 0 through `max` |
+| `max` | 15 | 21 | 1 through 4096 |
+| `base_fee_update_fraction` | 8346193 | 11684671 | Positive uint64 |
+
+Validation applies to the resulting values. For example, setting BPO2
+`max` to 12 also requires setting `target` to 12 or less. Changing the
+target or limit leaves the fee update fraction unchanged.
+
+For each enabled fork, the execution genesis sets `config.bpo1Time` or
+`config.bpo2Time` to `0` for genesis or to the [first slot's Unix timestamp](#fork-upgrades)
+for a later epoch. It writes the full parameters to `config.blobSchedule`.
+The consensus `BLOB_SCHEDULE` records each matching epoch and per-block maximum.
 
 ### Glamsterdam at genesis
 

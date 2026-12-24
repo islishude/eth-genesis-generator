@@ -4,18 +4,23 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/consensus/misc/eip4844"
 	"github.com/ethereum/go-ethereum/core"
+	"github.com/ethereum/go-ethereum/params"
 	"github.com/ethpandaops/eth-beacon-genesis/beaconconfig"
 	"github.com/ethpandaops/eth-beacon-genesis/beaconutils"
 	"github.com/ethpandaops/go-eth2-client/spec/fulu"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
+	"go.yaml.in/yaml/v4"
 
 	appconfig "github.com/islishude/eth-genesis-generator/internal/config"
 )
@@ -80,6 +85,49 @@ func TestGenerateArtifacts(t *testing.T) {
 	}
 }
 
+func readExecutionGenesis(t *testing.T, dir string) *core.Genesis {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "execution/genesis.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var genesis core.Genesis
+	if err := json.Unmarshal(data, &genesis); err != nil {
+		t.Fatal(err)
+	}
+	if err := genesis.Config.CheckConfigForkOrder(); err != nil {
+		t.Fatal(err)
+	}
+	return &genesis
+}
+
+func checkBlobLimits(t *testing.T, chain *params.ChainConfig, timestamp uint64, want params.BlobConfig) {
+	t.Helper()
+	target := eip4844.TargetBlobsPerBlock(chain, timestamp)
+	limit := eip4844.MaxBlobsPerBlock(chain, timestamp)
+	if target != want.Target || limit != want.Max {
+		t.Fatalf("blob target/max at %d = %d/%d, want %d/%d", timestamp, target, limit, want.Target, want.Max)
+	}
+}
+
+func checkBeaconBlobSchedule(t *testing.T, dir string, want ...map[string]uint64) {
+	t.Helper()
+	// The beacon genesis loader only reads scalar values.
+	data, err := os.ReadFile(filepath.Join(dir, "consensus/config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cl struct {
+		Schedule []map[string]uint64 `yaml:"BLOB_SCHEDULE"`
+	}
+	if err := yaml.Unmarshal(data, &cl); err != nil {
+		t.Fatal(err)
+	}
+	if cl.Schedule == nil || !slices.EqualFunc(cl.Schedule, want, maps.Equal) {
+		t.Fatalf("BLOB_SCHEDULE = %v, want %v", cl.Schedule, want)
+	}
+}
+
 func TestGenesisSSZWithCustomTiming(t *testing.T) {
 	for _, fork := range []string{"fulu", "gloas"} {
 		for _, preset := range []string{"mainnet", "minimal"} {
@@ -91,6 +139,9 @@ func TestGenesisSSZWithCustomTiming(t *testing.T) {
 				cfg.Consensus.Fork = fork
 				if fork == "fulu" {
 					cfg.Consensus.ForkEpochs = appconfig.ForkEpochs{"gloas": 4}
+					cfg.Consensus.BlobSchedule = appconfig.BlobSchedule{"bpo1": {"epoch": 2}, "bpo2": {"epoch": 4}}
+				} else {
+					cfg.Consensus.BlobSchedule = appconfig.BlobSchedule{"bpo2": {"epoch": 0}}
 				}
 				cfg.Consensus.Params = appconfig.ConsensusParams{"SLOT_DURATION_MS": 4000, "ETH1_FOLLOW_DISTANCE": 0, "MIN_VALIDATOR_WITHDRAWABILITY_DELAY": 512}
 				cfg.Consensus.ForkVersions = map[string]string{"genesis": "0x00112233", "fulu": "0x06010203", "gloas": "0x07010203"}
@@ -139,29 +190,36 @@ func TestGenesisSSZWithCustomTiming(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				hash := common.HexToHash(manifest.ExecutionGenesisHash)
+				el := readExecutionGenesis(t, dir)
+				block := el.ToBlock()
+				hash := block.Hash()
+				if hash.Hex() != manifest.ExecutionGenesisHash {
+					t.Fatal("execution genesis differs from manifest")
+				}
 				if fork == "fulu" {
+					checkBeaconBlobSchedule(t, dir,
+						map[string]uint64{"EPOCH": 2, "MAX_BLOBS_PER_BLOCK": 15},
+						map[string]uint64{"EPOCH": 4, "MAX_BLOBS_PER_BLOCK": 21},
+					)
 					epoch, ok := spec.GetUint("GLOAS_FORK_EPOCH")
 					if !ok || epoch != 4 {
 						t.Fatalf("Gloas activation epoch = %d", epoch)
 					}
-					dataEL, err := os.ReadFile(filepath.Join(dir, "execution/genesis.json"))
-					if err != nil {
-						t.Fatal(err)
-					}
-					var el core.Genesis
-					if err := json.Unmarshal(dataEL, &el); err != nil {
-						t.Fatal(err)
-					}
-					boundary := cfg.Network.GenesisTime + 4*32*4
+					epochSeconds := uint64(32 * 4)
 					if preset == "minimal" {
-						boundary = cfg.Network.GenesisTime + 4*8*4
+						epochSeconds = 8 * 4
 					}
+					first := cfg.Network.GenesisTime + 2*epochSeconds
+					checkBlobLimits(t, el.Config, first-1, *params.DefaultPragueBlobConfig)
+					checkBlobLimits(t, el.Config, first, *params.DefaultBPO1BlobConfig)
+					boundary := cfg.Network.GenesisTime + 4*epochSeconds
 					if el.Config.IsAmsterdam(big.NewInt(1), boundary-1) || !el.Config.IsAmsterdam(big.NewInt(1), boundary) {
 						t.Fatalf("Amsterdam activation differs from %d", boundary)
 					}
-					if el.ToBlock().Hash() != hash || el.ToBlock().Header().SlotNumber != nil || el.ToBlock().Header().BlockAccessListHash != nil {
-						t.Fatal("expected an Osaka execution genesis matching the manifest")
+					checkBlobLimits(t, el.Config, boundary-1, *params.DefaultBPO1BlobConfig)
+					checkBlobLimits(t, el.Config, boundary, *params.DefaultBPO2BlobConfig)
+					if block.Header().SlotNumber != nil || block.Header().BlockAccessListHash != nil {
+						t.Fatal("expected an Osaka execution genesis")
 					}
 					var state fulu.BeaconState
 					if err := beaconutils.GetDynSSZ(spec).UnmarshalSSZ(&state, data); err != nil {
@@ -175,6 +233,8 @@ func TestGenesisSSZWithCustomTiming(t *testing.T) {
 					}
 					return
 				}
+				checkBeaconBlobSchedule(t, dir, map[string]uint64{"EPOCH": 0, "MAX_BLOBS_PER_BLOCK": 21})
+				checkBlobLimits(t, el.Config, el.Timestamp, *params.DefaultBPO2BlobConfig)
 				var state gloas.BeaconState
 				if err := beaconutils.GetDynSSZ(spec).UnmarshalSSZ(&state, data); err != nil {
 					t.Fatal(err)
@@ -190,6 +250,74 @@ func TestGenesisSSZWithCustomTiming(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestBlobSchedule(t *testing.T) {
+	type fork struct {
+		epoch uint64
+		blobs params.BlobConfig
+	}
+	bpo1 := params.BlobConfig{Target: 10, Max: 15, UpdateFraction: 8346193}
+	bpo2 := params.BlobConfig{Target: 14, Max: 21, UpdateFraction: 11684671}
+	for _, tc := range []struct {
+		name   string
+		input  string
+		first  *fork
+		second *fork
+	}{
+		{"disabled", "{}", nil, nil},
+		{"bpo1-at-genesis", "{bpo1: {epoch: 0, target: 0, max: 4096}}",
+			&fork{0, params.BlobConfig{Target: 0, Max: 4096, UpdateFraction: 8346193}}, nil},
+		{"bpo2-at-genesis", "{bpo2: {epoch: 0}}", nil, &fork{0, bpo2}},
+		{"custom-upgrade", "{bpo1: {epoch: 0}, bpo2: {epoch: 4, target: 16, max: 24}}",
+			&fork{0, bpo1}, &fork{4, params.BlobConfig{Target: 16, Max: 24, UpdateFraction: 11684671}}},
+		{"same-max", "{bpo2: {epoch: 4, max: 15, base_fee_update_fraction: 9000000}, bpo1: {epoch: 2}}",
+			&fork{2, bpo1}, &fork{4, params.BlobConfig{Target: 14, Max: 15, UpdateFraction: 9000000}}},
+		{"skip-bpo1", "{bpo2: {epoch: 4}}", nil, &fork{4, bpo2}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := appconfig.DefaultInitConfig()
+			cfg.Network.GenesisTime = 1700000100
+			cfg.Consensus.ValidatorCount = 1
+			cfg.Consensus.Mnemonic = "legal winner thank year wave sausage worth useful legal winner thank yellow"
+			if err := yaml.Unmarshal([]byte(tc.input), &cfg.Consensus.BlobSchedule); err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			if _, err := Generate(cfg, dir, time.Unix(1700000000, 0)); err != nil {
+				t.Fatal(err)
+			}
+			chain := readExecutionGenesis(t, dir).Config
+			var wantSchedule []map[string]uint64
+			previous := *params.DefaultPragueBlobConfig
+			check := func(name string, timestamp *uint64, config *params.BlobConfig, want *fork) {
+				t.Helper()
+				if want == nil {
+					if timestamp != nil || config != nil {
+						t.Fatalf("unexpected %s in execution genesis", name)
+					}
+					return
+				}
+				var activation uint64
+				if want.epoch != 0 {
+					activation = cfg.Network.GenesisTime + want.epoch*32*12
+					checkBlobLimits(t, chain, activation-1, previous)
+				}
+				if timestamp == nil || *timestamp != activation {
+					t.Fatalf("expected %s at timestamp %d", name, activation)
+				}
+				if config == nil || *config != want.blobs {
+					t.Fatalf("%s parameters = %v, want %v", name, config, want.blobs)
+				}
+				checkBlobLimits(t, chain, max(activation, cfg.Network.GenesisTime), want.blobs)
+				wantSchedule = append(wantSchedule, map[string]uint64{"EPOCH": want.epoch, "MAX_BLOBS_PER_BLOCK": uint64(want.blobs.Max)})
+				previous = want.blobs
+			}
+			check("bpo1", chain.BPO1Time, chain.BlobScheduleConfig.BPO1, tc.first)
+			check("bpo2", chain.BPO2Time, chain.BlobScheduleConfig.BPO2, tc.second)
+			checkBeaconBlobSchedule(t, dir, wantSchedule...)
+		})
 	}
 }
 

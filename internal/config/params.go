@@ -64,7 +64,8 @@ func (p *ConsensusParams) UnmarshalYAML(n *yaml.Node) error {
 	return nil
 }
 
-func decodeDecimalMapping(n *yaml.Node, field string, add func(string, string) error) error {
+// Walk the original keys so null names and duplicates through aliases reach validation.
+func decodeNamedMapping(n *yaml.Node, field string, add func(string, *yaml.Node) error) error {
 	if n.Kind != yaml.MappingNode {
 		return fmt.Errorf("%s must be a mapping", field)
 	}
@@ -79,16 +80,22 @@ func decodeDecimalMapping(n *yaml.Node, field string, add func(string, string) e
 		if v.Kind == yaml.AliasNode {
 			v = v.Alias
 		}
-		// The YAML resolver labels some plain decimal spellings (such as 08)
-		// as floats. Add parses the original digits in base 10 on both paths.
-		if v.Kind != yaml.ScalarNode || (v.Style != 0 && v.ShortTag() != "!!int") {
-			return fmt.Errorf("%s.%s must be an unsigned decimal integer", field, key.Value)
-		}
-		if err := add(key.Value, v.Value); err != nil {
+		if err := add(key.Value, v); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func decodeDecimalMapping(n *yaml.Node, field string, add func(string, string) error) error {
+	return decodeNamedMapping(n, field, func(key string, v *yaml.Node) error {
+		// The YAML resolver labels some plain decimal spellings (such as 08)
+		// as floats. Add parses the original digits in base 10 on both paths.
+		if v.Kind != yaml.ScalarNode || (v.Style != 0 && v.ShortTag() != "!!int") {
+			return fmt.Errorf("%s.%s must be an unsigned decimal integer", field, key)
+		}
+		return add(key, v.Value)
+	})
 }
 
 // TimeParameter is one resolved entry in Beacon config order.

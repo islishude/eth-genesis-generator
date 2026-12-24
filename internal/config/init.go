@@ -172,6 +172,7 @@ func RenderInitYAML(c *Config) (string, error) {
 			}
 		}
 	}
+	writeBlobSchedule(&b, c.Consensus.BlobSchedule)
 	fmt.Fprintf(&b, "  preset_base: %s\n", yamlPlainOrQuote(c.Consensus.PresetBase))
 	if len(c.Consensus.Params) > 0 {
 		fmt.Fprintln(&b, "  params:")
@@ -201,6 +202,21 @@ func RenderInitYAML(c *Config) (string, error) {
 	fmt.Fprintln(&b, "  #   gloas: \"0x07007e7e\"")
 
 	return b.String(), nil
+}
+
+func writeBlobSchedule(b *strings.Builder, blobs BlobSchedule) {
+	if len(blobs) == 0 {
+		return
+	}
+	fmt.Fprintln(b, "  blob_schedule:")
+	for _, name := range blobs.Names() {
+		fmt.Fprintf(b, "    %s:\n", name)
+		for _, key := range blobFields {
+			if value, ok := blobs[name][key]; ok {
+				fmt.Fprintf(b, "      %s: %d\n", key, value)
+			}
+		}
+	}
 }
 
 func yamlPlainOrQuote(value string) string {

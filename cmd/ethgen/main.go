@@ -150,7 +150,7 @@ func newCommand(stdout, stderr io.Writer) *cli.Command {
 }
 
 func configFlags(outUsage string) []cli.Flag {
-	return []cli.Flag{
+	flags := []cli.Flag{
 		&cli.StringFlag{
 			Name:  "out",
 			Usage: outUsage,
@@ -247,6 +247,14 @@ func configFlags(outUsage string) []cli.Flag {
 			Value: true,
 		},
 	}
+	for _, name := range appconfig.SupportedBlobForks() {
+		flags = append(flags, &cli.StringSliceFlag{
+			Name:   name,
+			Usage:  "blob fork as epoch=N[,target=N][,max=N][,base_fee_update_fraction=N] (epoch 0 activates at genesis)",
+			Config: cli.StringConfig{TrimSpace: true},
+		})
+	}
+	return flags
 }
 
 func parseAssignments(cmd *cli.Command, flag, form string, add func(string, string) error) error {
@@ -284,6 +292,17 @@ func writeConfig(cmd *cli.Command, stdout io.Writer, requireEmpty bool, now time
 		if err := parseAssignments(cmd, "fork-epoch", "FORK=EPOCH", cfg.Consensus.ForkEpochs.Add); err != nil {
 			return "", err
 		}
+	}
+	cfg.Consensus.BlobSchedule = make(appconfig.BlobSchedule)
+	for _, name := range appconfig.SupportedBlobForks() {
+		if !cmd.IsSet(name) {
+			continue
+		}
+		fields := make(appconfig.BlobParams)
+		if err := parseAssignments(cmd, name, "KEY=VALUE", fields.Add); err != nil {
+			return "", fmt.Errorf("--%s: %w", name, err)
+		}
+		cfg.Consensus.BlobSchedule[name] = fields
 	}
 	if cmd.IsSet("consensus-param") {
 		cfg.Consensus.Params = make(appconfig.ConsensusParams)
