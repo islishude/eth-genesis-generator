@@ -14,6 +14,9 @@ settings, and client versions for real multi-node networks.
 
 ## Generate Artifacts
 
+The default genesis requires clients that support Gloas and Amsterdam.
+To start with Fulu and Osaka, pass `--fork fulu` to `ethgen init` or `ethgen all`.
+
 ```bash
 ethgen init --out ./devnet
 # Optional: edit ./devnet/genesis.yaml before generating.
@@ -40,9 +43,12 @@ test.
 
 ## Docker Compose: Reth + Lighthouse
 
+This example uses Reth v2.12.1 and Lighthouse v8.4.0-rc.2.
 Run initialization once from the repository root with a fresh `./devnet`.
-The `genesis` service builds the generator and runs `all --out /devnet/artifacts`,
-placing `genesis.yaml`, the manifest, and client artifacts together.
+
+The `genesis` service builds the generator and runs `all --out /devnet/artifacts`
+with the default Gloas/Amsterdam genesis. It places `genesis.yaml`, the
+manifest, and client artifacts together.
 Reth initialization and Lighthouse validator import prepare `./devnet/runtime`.
 
 ```bash
@@ -51,8 +57,8 @@ docker compose -f example/docker-compose.init.yml down
 ```
 
 Start the nodes. Reth creates its JWT secret in its data directory. Lighthouse
-v8.3.3 reads the secret through a read-only mount and connects to the Engine
-API over the internal Compose network.
+reads the secret through a read-only mount and connects to the Engine API
+over the internal Compose network.
 
 ```bash
 docker compose -f example/docker-compose.yml up
@@ -70,14 +76,20 @@ docker compose -f example/docker-compose.yml down
 
 ### Smoke tests
 
-Run `bash example/smoke-test.sh` for the first post-genesis execution block.
-Run `bash example/smoke-test.sh --finalized` to also compare the manifest with
-EL block 0 and the Beacon genesis API, then wait up to 15 minutes for a
-non-optimistic finalized Beacon block whose payload matches the canonical Reth
-block at the same height. This mode uses four-second slots with the mainnet
-preset. Both commands use a fresh temporary network and accept `--no-build`
-to reuse the local generator image. Stop the example nodes first to free ports
-8545 and 5052.
+Both commands use a fresh temporary network and accept `--no-build` to reuse
+the local generator image. Stop the example nodes first to free ports 8545
+and 5052.
+
+Run `bash example/smoke-test.sh` to check that Gloas and Amsterdam are active
+at genesis and wait for the first post-genesis execution block.
+
+Run `bash example/smoke-test.sh --finalized` for the full check with four-second
+slots on the mainnet preset. It compares the manifest with EL block 0 and the
+Beacon genesis API, then waits up to 15 minutes for a non-optimistic,
+finalized Beacon block. Under the [Gloas fork choice rules](https://github.com/ethereum/consensus-specs/blob/master/specs/gloas/fork-choice.md#modified-notify_forkchoice_updated),
+the block's payload bid identifies the finalized execution block by
+`parent_block_hash`. The script checks this hash against Reth's `finalized`
+block and the canonical block at that height.
 
 ## Shared Local Setup
 

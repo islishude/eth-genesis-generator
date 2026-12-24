@@ -28,7 +28,7 @@ const (
 	DefaultBaseFeePerGas = "1000000000"
 
 	// DefaultFork is the consensus fork activated at genesis.
-	DefaultFork = "fulu"
+	DefaultFork = "gloas"
 
 	// DefaultPresetBase selects the eth-beacon-genesis preset family.
 	DefaultPresetBase = "mainnet"

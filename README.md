@@ -2,9 +2,9 @@
 
 Use `ethgen` to generate matching execution and consensus genesis files for a
 local Ethereum proof-of-stake devnet, along with the keys for its genesis
-validators. The default configuration starts with Osaka on the execution layer
-and Fulu on the consensus layer, chain ID `32382`, and 64 validators with 32 ETH
-each.
+validators. By default, the network starts with Gloas on the consensus layer
+and Amsterdam on the execution layer, chain ID `32382`, and 64 validators
+with 32 ETH each.
 
 ## Quick start
 
@@ -54,7 +54,7 @@ For YAML, use a quoted decimal string for each amount in `execution.prefund`.
 | `network.genesis_time` | Sets the shared Unix genesis timestamp in seconds. Leave it at `0` to resolve it during generation. |
 | `execution.contracts` | Selects bundled contract predeploys. Defaults to `[system]`. An explicit empty list disables all predeploys. |
 | `execution.alloc` | Sets custom genesis account state by address. Defaults to an empty mapping. |
-| `consensus.fork` | Selects the consensus fork active at genesis. The default is `fulu`. |
+| `consensus.fork` | Selects the consensus fork active at genesis. Defaults to [`gloas`](#glamsterdam-at-genesis). |
 | `consensus.fork_epochs` | Maps each scheduled post-genesis consensus upgrade to its first active epoch. |
 | `consensus.blob_schedule` | Schedules [BPO1 and BPO2](#blob-parameter-only-forks) and overrides their blob parameters. Both are disabled by default. |
 | `consensus.preset_base` | Selects the consensus preset. The default is `mainnet`. Set `minimal` for clients configured for the minimal preset. |
@@ -149,6 +149,18 @@ window to that delay plus half the preset's `CHURN_LIMIT_QUOTIENT`, in epochs.
 | `INCLUSION_LIST_SUBMISSION_DUE_BPS` | basis points | 6667 | 6667 |
 | `PROPOSER_INCLUSION_LIST_CUTOFF_BPS` | basis points | 9167 | 9167 |
 
+### Glamsterdam at genesis
+
+`init` and `all` write `fork: gloas` by default. When `consensus.fork` is
+absent from an existing YAML file, `generate` also selects Gloas/Amsterdam.
+Use clients that support both forks and fresh data directories for a new
+genesis.
+
+To keep the previous Fulu/Osaka default, pass `--fork fulu` or set
+`consensus.fork` to `fulu`. Existing templates that specify Fulu still work.
+Add this setting to older configurations that relied on the previous default
+to schedule Gloas or a blob parameter change after genesis.
+
 ### Fork upgrades
 
 To start at Fulu/Osaka and upgrade to Gloas/Amsterdam at the first slot of
@@ -162,6 +174,9 @@ consensus:
 ```
 
 The equivalent flags for `init` and `all` are `--fork fulu --fork-epoch gloas=4`.
+Using `--fork-epoch gloas=4` alone fails validation because Gloas is already
+active at genesis by default.
+
 For multiple upgrades, repeat the flag, for example
 `--fork electra --fork-epoch fulu=2 --fork-epoch gloas=4`. Schedule consecutive
 forks with strictly increasing positive epochs, starting immediately after
@@ -228,16 +243,6 @@ For each enabled fork, the execution genesis sets `config.bpo1Time` or
 `config.bpo2Time` to `0` for genesis or to the [first slot's Unix timestamp](#fork-upgrades)
 for a later epoch. It writes the full parameters to `config.blobSchedule`.
 The consensus `BLOB_SCHEDULE` records each matching epoch and per-block maximum.
-
-### Glamsterdam at genesis
-
-Select `--fork gloas` with `init` or `all`, or set `consensus.fork: gloas` in
-`genesis.yaml`. This activates Gloas on the consensus layer and Amsterdam on
-the execution layer at genesis. Use client builds that support those forks.
-
-```sh
-./bin/ethgen all --out ./glamsterdam --fork gloas
-```
 
 ### Contract predeploys
 
@@ -309,9 +314,10 @@ the temporary directory even on failure.
 Pull requests to `main` run the Go checks and the [Compose smoke test](example/example.md#smoke-tests)
 through the first post-genesis block. A new push to the same PR cancels the
 previous run. Pushes to `main`, manual test runs and version tags run the
-extended Fulu check with four-second slots. To reproduce it locally, run
+extended Gloas check with four-second slots. To reproduce it locally, run
 `bash example/smoke-test.sh --finalized`. It checks genesis data against the
-manifest and matches a finalized Beacon payload to the canonical Reth block.
+manifest and verifies that Lighthouse and Reth agree on the finalized
+execution block.
 
 Tags matching `v[0-9]+.[0-9]+.[0-9]+*` (for example, `v0.1.0`) run the
 checks on the tagged commit before building native Linux amd64 and arm64

@@ -16,7 +16,7 @@ import (
 	appconfig "github.com/islishude/eth-genesis-generator/internal/config"
 )
 
-func TestBuildGenesisIsOsakaAtGenesis(t *testing.T) {
+func TestBuildGenesisActivatesAmsterdamByDefault(t *testing.T) {
 	var cfg appconfig.Config
 	cfg.ApplyDefaults(time.Unix(1_700_000_000, 0))
 	cfg.Network.GenesisTime = 1_700_000_100
@@ -30,8 +30,8 @@ func TestBuildGenesisIsOsakaAtGenesis(t *testing.T) {
 	if genesis.Config.OsakaTime == nil || *genesis.Config.OsakaTime != 0 {
 		t.Fatalf("osaka time = %v", genesis.Config.OsakaTime)
 	}
-	if genesis.Config.AmsterdamTime != nil {
-		t.Fatal("Amsterdam active on default profile")
+	if genesis.Config.AmsterdamTime == nil || *genesis.Config.AmsterdamTime != 0 {
+		t.Fatalf("amsterdam time = %v", genesis.Config.AmsterdamTime)
 	}
 	block := genesis.ToBlock()
 	if block.BlobGasUsed() == nil || block.ExcessBlobGas() == nil {

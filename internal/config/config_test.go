@@ -29,6 +29,9 @@ func TestLoadFileAppliesDefaults(t *testing.T) {
 	if cfg.Network.GenesisTime != 1_700_000_060 {
 		t.Fatalf("genesis time = %d", cfg.Network.GenesisTime)
 	}
+	if cfg.Consensus.Fork != "gloas" {
+		t.Fatalf("default fork = %q", cfg.Consensus.Fork)
+	}
 	if !cfg.OutputJSONEnabled() {
 		t.Fatal("expected output_json default to true")
 	}

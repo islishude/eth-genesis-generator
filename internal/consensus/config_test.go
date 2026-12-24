@@ -8,7 +8,7 @@ import (
 	appconfig "github.com/islishude/eth-genesis-generator/internal/config"
 )
 
-func TestRenderConfigActivatesFuluAtGenesis(t *testing.T) {
+func TestRenderConfigActivatesGloasAtGenesis(t *testing.T) {
 	var cfg appconfig.Config
 	cfg.ApplyDefaults(time.Unix(1_700_000_000, 0))
 	cfg.Network.GenesisTime = 1_700_000_100
@@ -25,7 +25,8 @@ func TestRenderConfigActivatesFuluAtGenesis(t *testing.T) {
 		"GENESIS_DELAY: 0",
 		"FULU_FORK_VERSION: 0x06007e7e",
 		"FULU_FORK_EPOCH: 0",
-		"GLOAS_FORK_EPOCH: 18446744073709551615",
+		"GLOAS_FORK_VERSION: 0x07007e7e",
+		"GLOAS_FORK_EPOCH: 0",
 		"SECONDS_PER_SLOT: 12",
 		"SLOT_DURATION_MS: 12000",
 		"SECONDS_PER_ETH1_BLOCK: 14",

@@ -55,13 +55,13 @@ func TestInvalidBlobSchedule(t *testing.T) {
 		{"blob_schedule: {bpo1: {epoch: 0, max: 0}}", "between 1 and 4096"},
 		{"blob_schedule: {bpo2: {epoch: 0, max: 4097}}", "between 1 and 4096"},
 		{"blob_schedule: {bpo1: {epoch: 0, target: 18446744073709551615}}", "exceeds max 15"},
-		{"blob_schedule: {bpo2: {epoch: 4, base_fee_update_fraction: 0}}", "must be positive"},
-		{"blob_schedule: {bpo1: {epoch: 48038396025285290}}", "overflows"},
+		{"blob_schedule: {bpo2: {epoch: 0, base_fee_update_fraction: 0}}", "must be positive"},
+		{"fork: fulu, blob_schedule: {bpo1: {epoch: 48038396025285290}}", "overflows"},
 		{"blob_schedule: {bpo1: {epoch: 0}, bpo2: {epoch: 0}}", "greater than bpo1"},
-		{"blob_schedule: {bpo2: {epoch: 1}, bpo1: {epoch: 2}}", "greater than bpo1"},
+		{"fork: fulu, blob_schedule: {bpo2: {epoch: 1}, bpo1: {epoch: 2}}", "greater than bpo1"},
 		{"fork: electra, blob_schedule: {bpo1: {epoch: 2}}", "requires fulu"},
 		{"fork: electra, fork_epochs: {fulu: 2}, blob_schedule: {bpo2: {epoch: 1}}", "requires fulu"},
-		{"fork_epochs: {gloas: 3}, blob_schedule: {bpo2: {epoch: 4}}", "after gloas"},
+		{"fork: fulu, fork_epochs: {gloas: 3}, blob_schedule: {bpo2: {epoch: 4}}", "after gloas"},
 		{"fork: gloas, blob_schedule: {bpo1: {epoch: 1}}", "after gloas"},
 	} {
 		t.Run(tc.config, func(t *testing.T) {
