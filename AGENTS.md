@@ -22,9 +22,10 @@ Keep command wiring in `cmd/ethgen`, defaults and validation in
 
 - Build execution genesis with go-ethereum types in `internal/execution` and
   beacon state and SSZ with `eth-beacon-genesis` in `internal/consensus`.
-- Default to Fulu/Osaka. Selecting `--fork gloas` activates Gloas/Amsterdam
-  at genesis. Scheduling `--fork fulu --fork-epoch gloas=4` keeps Fulu/Osaka
-  at genesis and activates Amsterdam at the first slot of epoch 4.
+- Default to Gloas/Amsterdam for both CLI templates and YAML with no
+  `consensus.fork`. Require an explicit `--fork fulu` or `fork: fulu` for
+  Fulu/Osaka genesis. With `--fork fulu --fork-epoch gloas=4`, activate
+  Gloas/Amsterdam at the first slot of epoch 4.
 - For bundled predeploys, use the pinned Geth `params` addresses and code
   where available. Update the [contract list](internal/execution/contracts.md)
   and verify the affected profiles.
@@ -43,8 +44,10 @@ with independent checks and report what remains unverified and why.
 - **CLI or artifact generation** — Run `make smoke` to exercise the default
   `init` → `generate` workflow in a temporary directory.
 - **Docker or Compose** — Run `bash example/smoke-test.sh` for first block
-  production. Use `--finalized` for the full Fulu genesis and finality check
-  used on main and release tags. See [smoke tests](example/example.md#smoke-tests).
+  production. Use `--finalized` for the full Gloas genesis and finality check
+  used on main and release tags. Match the finalized Beacon block's bid
+  `parent_block_hash` to Reth's finalized execution block.
+  See [smoke tests](example/example.md#smoke-tests).
 - **Forks** — Generate and decode beacon genesis SSZ for both `mainnet` and
   `minimal`. Compare `eth1_data.block_hash` with the execution genesis hash.
   For Gloas genesis, also compare `latest_block_hash`. For scheduled upgrades,

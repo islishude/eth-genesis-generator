@@ -38,7 +38,7 @@ func TestGenerateArtifacts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if manifest.StateVersion != "fulu" {
+	if manifest.StateVersion != "gloas" {
 		t.Fatalf("state version = %s", manifest.StateVersion)
 	}
 	if manifest.ValidatorCount != 1 {
@@ -278,6 +278,7 @@ func TestBlobSchedule(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := appconfig.DefaultInitConfig()
+			cfg.Consensus.Fork = "fulu"
 			cfg.Network.GenesisTime = 1700000100
 			cfg.Consensus.ValidatorCount = 1
 			cfg.Consensus.Mnemonic = "legal winner thank year wave sausage worth useful legal winner thank yellow"

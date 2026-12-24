@@ -41,7 +41,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
+expect_equal() {
+  if [[ -z "$2" || "$2" == null || "$2" != "$3" ]]; then
+    echo "$1 mismatch: expected $2, got $3" >&2
+    exit 1
+  fi
+}
+
 init_compose up --abort-on-container-failure "$build_flag"
+manifest="$workdir/devnet/artifacts/manifest.json"
+expect_equal 'genesis fork' gloas "$(jq -er .fork "$manifest")"
+expect_equal 'beacon state version' gloas "$(jq -er .state_version "$manifest")"
+expect_equal 'Amsterdam activation' 0 "$(jq -er .config.amsterdamTime "$workdir/devnet/artifacts/execution/genesis.json")"
 node_compose up --detach --wait --wait-timeout 90
 
 wait_for_block() {
@@ -74,14 +85,6 @@ el_block() {
     http://127.0.0.1:8545 | jq -ce '.result | objects'
 }
 
-expect_equal() {
-  if [[ -z "$2" || "$2" == null || "$2" != "$3" ]]; then
-    echo "$1 mismatch: expected $2, got $3" >&2
-    exit 1
-  fi
-}
-
-manifest="$workdir/devnet/artifacts/manifest.json"
 check_genesis() {
   local deadline=$((SECONDS + 90))
   while (( SECONDS < deadline )); do
@@ -90,6 +93,7 @@ check_genesis() {
       for key in genesis_time genesis_validators_root genesis_fork_version; do
         expect_equal "$key" "$(jq -er --arg k "$key" '.[$k]' "$manifest")" "$(jq -er --arg k "$key" '.data[$k]' <<<"$genesis")"
       done
+      expect_equal GLOAS_FORK_EPOCH 0 "$(jq -er .data.GLOAS_FORK_EPOCH <<<"$spec")"
       expect_equal SLOT_DURATION_MS 4000 "$(jq -er .data.SLOT_DURATION_MS <<<"$spec")"
       expect_equal SECONDS_PER_SLOT 4 "$(jq -er .data.SECONDS_PER_SLOT <<<"$spec")"
       return 0
@@ -108,16 +112,18 @@ while (( SECONDS < deadline )); do
     | .data | select(.header.message.slot | test("^[1-9][0-9]*$"))') &&
      root=$(jq -er '.root | select(test("^0x[0-9a-fA-F]{64}$"))' <<<"$header") &&
      block=$(beacon "/eth/v2/beacon/blocks/$root" | jq -ce '
-       select(.version == "fulu" and .execution_optimistic == false and .finalized == true) | .data.message'); then
+       select(.version == "gloas" and .execution_optimistic == false and .finalized == true) | .data.message'); then
     slot=$(jq -er .slot <<<"$block")
     expect_equal 'finalized slot' "$(jq -er .header.message.slot <<<"$header")" "$slot"
-    number=$(jq -er '.body.execution_payload.block_number | select(test("^[1-9][0-9]*$"))' <<<"$block")
-    hash=$(jq -er '.body.execution_payload.block_hash | select(test("^0x[0-9a-f]{64}$"))' <<<"$block")
-    height=$(printf '0x%x' "$number")
-    if canonical=$(el_block "$height"); then
+    # Gloas finalizes the parent payload of the checkpoint block's bid.
+    hash=$(jq -er '.body.signed_execution_payload_bid.message.parent_block_hash | select(test("^0x[0-9a-f]{64}$"))' <<<"$block")
+    # The two clients can advance finality between requests. Retry until they agree.
+    if height=$(el_block finalized | jq -er --arg hash "$hash" '
+         select(.hash == $hash) | .number | select(test("^0x[1-9a-f][0-9a-f]*$"))') &&
+       canonical=$(el_block "$height"); then
       expect_equal 'EL block number' "$height" "$(jq -er .number <<<"$canonical")"
       expect_equal 'finalized execution hash' "$hash" "$(jq -er .hash <<<"$canonical")"
-      echo "Finalized Beacon slot $slot ($root) matches canonical EL block $number ($hash)."
+      printf 'Finalized Beacon slot %s (%s) matches finalized EL block %d (%s).\n' "$slot" "$root" "$height" "$hash"
       exit 0
     fi
   fi

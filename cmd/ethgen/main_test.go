@@ -189,6 +189,9 @@ func TestAllDefaults(t *testing.T) {
 	}
 	cfg := readInitConfig(t, "devnet")
 	m := readManifest(t, "devnet")
+	if cfg.Consensus.Fork != "gloas" || m.Fork != "gloas" || m.StateVersion != "gloas" {
+		t.Fatalf("template fork = %q, manifest fork = %q, state = %q", cfg.Consensus.Fork, m.Fork, m.StateVersion)
+	}
 	if cfg.Network.GenesisTime != 0 || cfg.Consensus.Mnemonic != "" || !m.GeneratedMnemonic || m.GenesisTime < start || m.GenesisTime > uint64(time.Now().Unix())+60 {
 		t.Fatal("unexpected template or resolved defaults")
 	}
@@ -494,11 +497,15 @@ func TestRunInitValidationErrors(t *testing.T) {
 		{
 			name: "duplicate fork epoch", args: []string{"--fork-epoch", "gloas=4", "--fork-epoch", "GLOAS=5"}, wantStderr: "duplicate consensus.fork_epochs.gloas",
 		}, {
+			name: "Gloas already active by default", args: []string{"--fork-epoch", "gloas=4"}, wantStderr: "gloas is already active at genesis",
+		}, {
+			name: "BPO after default Gloas", args: []string{"--bpo1", "epoch=1"}, wantStderr: "cannot activate after gloas at epoch 0",
+		}, {
 			name: "duplicate BPO field", args: []string{"--bpo1", "epoch=0", "--bpo1", "epoch=4"}, wantStderr: "duplicate epoch",
 		}, {
 			name: "missing BPO epoch", args: []string{"--bpo2", "max=24"}, wantStderr: "bpo2.epoch is required",
 		}, {
-			name: "invalid BPO override", args: []string{"--bpo2", "epoch=4,max=12"}, wantStderr: "target 14 exceeds max 12",
+			name: "invalid BPO override", args: []string{"--bpo2", "epoch=0,max=12"}, wantStderr: "target 14 exceeds max 12",
 		}, {
 			name: "BPO is not a versioned fork", args: []string{"--fork-epoch", "bpo1=2"}, wantStderr: "unknown consensus.fork_epochs",
 		}, {

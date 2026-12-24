@@ -26,7 +26,7 @@ services:
     logging: *log-local
 
   reth-init:
-    image: ghcr.io/paradigmxyz/reth:v2.11.0
+    image: ghcr.io/paradigmxyz/reth:v2.12.1
     restart: "no"
     command:
       - init
@@ -51,7 +51,7 @@ services:
     logging: *log-local
 
   lighthouse-validator-import:
-    image: sigp/lighthouse:v8.3.3
+    image: sigp/lighthouse:v8.4.0-rc.2
     restart: "no"
     command:
       - sh
