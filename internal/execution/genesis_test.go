@@ -52,6 +52,9 @@ func TestBuildGenesisActivatesAmsterdamByDefault(t *testing.T) {
 	if decoded.Config.ChainID.Uint64() != cfg.Network.ChainID {
 		t.Fatalf("decoded chain id = %d", decoded.Config.ChainID.Uint64())
 	}
+	if activation := decoded.Config.EIP170Block; activation == nil || activation.Sign() != 0 || decoded.Config.EIP170Time != nil {
+		t.Fatalf("decoded EIP-170 block = %v, time = %v, want block 0 only", activation, decoded.Config.EIP170Time)
+	}
 }
 
 func TestBuildGenesisAddsSystemContracts(t *testing.T) {

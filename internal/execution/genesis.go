@@ -95,6 +95,7 @@ func buildChainConfig(cfg *appconfig.Config, schedule appconfig.ForkSchedule) *p
 		EIP150Block:             big.NewInt(0),
 		EIP155Block:             big.NewInt(0),
 		EIP158Block:             big.NewInt(0),
+		EIP170Block:             big.NewInt(0),
 		ByzantiumBlock:          big.NewInt(0),
 		ConstantinopleBlock:     big.NewInt(0),
 		PetersburgBlock:         big.NewInt(0),
