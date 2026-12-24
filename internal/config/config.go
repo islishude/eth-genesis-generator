@@ -45,7 +45,7 @@ const (
 	// DefaultWithdrawalPrefix selects compounding withdrawal credentials.
 	DefaultWithdrawalPrefix = "0x02"
 
-	// DefaultDepositContractAddress is referenced by EL and CL configs but is not predeployed.
+	// DefaultDepositContractAddress is the shared EL and CL deposit contract address.
 	DefaultDepositContractAddress = "0x4242424242424242424242424242424242424242"
 
 	// ExecutionContractsProfileSystem predeploys Ethereum system contracts.
@@ -117,7 +117,7 @@ type ConsensusConfig struct {
 	WithdrawalAddress string `yaml:"withdrawal_address"`
 	// WithdrawalPrefix is a one-byte 0x-prefixed withdrawal credential prefix.
 	WithdrawalPrefix string `yaml:"withdrawal_prefix"`
-	// DepositContractAddress is referenced by both layers; v1 does not predeploy bytecode.
+	// DepositContractAddress also sets the deposit predeploy address for system and all.
 	DepositContractAddress string `yaml:"deposit_contract_address"`
 	// OutputJSON controls whether consensus/genesis.json is emitted beside genesis.ssz.
 	OutputJSON *bool `yaml:"output_json,omitempty"`

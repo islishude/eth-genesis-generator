@@ -5,8 +5,9 @@
 `init --execution-contracts all` includes both groups. The System group is the default for every genesis fork.
 
 Each predeploy starts with nonce 1 and zero balance before prefunding.
-The generator uses the module-pinned Geth `params` address and runtime code
-for the six protocol system contracts and the deterministic deployment factory.
+The generator uses the pinned Geth `core.SystemContractAllocs()` for protocol
+contract addresses, runtime code and initial storage. The deterministic
+deployment factory belongs to `utils` and uses Geth's `params` directly.
 The configurable validator deposit contract uses the devnet runtime and initial
 deposit-tree storage. Its runtime and the five remaining utility runtimes are
 defined in [contract_data.go](./contract_data.go).
@@ -24,6 +25,13 @@ The `system` and `all` profiles also predeploy the following
 
 - `0x0000BFF46984E3725691FA540A8C7589300D8282` — Builder deposit contract
 - `0x000064D678505AD48F8CCB093BC65613800E8282` — Builder exit contract
+
+Both profiles include the EIP-8483 registration contracts. Geth initializes
+storage slot 0 to `2^256 - 2` so the fixed fee applies until the first system
+call. Predeployment leaves the Bogota fork unscheduled.
+
+- `0x0000A087e18201ADFAb5f03b33Cb571F7E158344` — Validator PQ registration
+- `0x00001d225e8c1148b8f9C412a514727f9808ee20` — Builder PQ registration
 
 ### Utils
 

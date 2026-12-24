@@ -156,7 +156,7 @@ func TestBuildGenesisMapsDepositContractToConfiguredAddress(t *testing.T) {
 	}
 }
 
-func TestAmsterdamGenesis(t *testing.T) {
+func TestAmsterdamScheduleAndContractProfiles(t *testing.T) {
 	for _, tc := range []struct {
 		name, fork    string
 		epochs        appconfig.ForkEpochs
@@ -185,10 +185,23 @@ func TestAmsterdamGenesis(t *testing.T) {
 					t.Fatal("incorrect Amsterdam genesis header")
 				}
 				want := profile == "system" || profile == "all"
-				for address, code := range map[common.Address][]byte{params.BuilderDepositAddress: params.BuilderDepositCode, params.BuilderExitAddress: params.BuilderExitCode} {
+				for address, code := range map[common.Address][]byte{
+					params.BuilderDepositAddress:          params.BuilderDepositCode,
+					params.BuilderExitAddress:             params.BuilderExitCode,
+					params.ValidatorPQRegistrationAddress: params.ValidatorPQRegistrationCode,
+					params.BuilderPQRegistrationAddress:   params.BuilderPQRegistrationCode,
+				} {
 					account, ok := genesis.Alloc[address]
 					if ok != want || (ok && (account.Nonce != 1 || !bytes.Equal(account.Code, code))) {
-						t.Fatalf("unexpected builder contract at %s for %s", address, profile)
+						t.Fatalf("unexpected system contract at %s for %s", address, profile)
+					}
+				}
+				if want {
+					excess := common.HexToHash("0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe")
+					for _, address := range []common.Address{params.ValidatorPQRegistrationAddress, params.BuilderPQRegistrationAddress} {
+						if got := genesis.Alloc[address].Storage[common.Hash{}]; got != excess {
+							t.Fatalf("registration excess at %s = %s, want %s", address, got, excess)
+						}
 					}
 				}
 			})
