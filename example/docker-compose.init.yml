@@ -51,7 +51,7 @@ services:
     logging: *log-local
 
   lighthouse-validator-import:
-    image: sigp/lighthouse:v8.4.0-rc.2
+    image: sigp/lighthouse:v9.0.0
     restart: "no"
     command:
       - sh

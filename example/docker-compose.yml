@@ -47,7 +47,7 @@ services:
     logging: *log-local
 
   lighthouse-beacon:
-    image: sigp/lighthouse:v8.4.0-rc.2
+    image: sigp/lighthouse:v9.0.0
     restart: unless-stopped
     command:
       - lighthouse
@@ -91,7 +91,7 @@ services:
     logging: *log-local
 
   lighthouse-validator:
-    image: sigp/lighthouse:v8.4.0-rc.2
+    image: sigp/lighthouse:v9.0.0
     restart: unless-stopped
     command:
       - lighthouse

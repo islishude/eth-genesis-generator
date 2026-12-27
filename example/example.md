@@ -43,7 +43,7 @@ test.
 
 ## Docker Compose: Reth + Lighthouse
 
-This example uses Reth v2.12.1 and Lighthouse v8.4.0-rc.2.
+This example uses Reth v2.12.1 and Lighthouse v9.0.0.
 Run initialization once from the repository root with a fresh `./devnet`.
 
 The `genesis` service builds the generator and runs `all --out /devnet/artifacts`
