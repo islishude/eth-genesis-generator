@@ -321,6 +321,11 @@ lint, and runs the Go tests. Use `make format` to apply formatting changes.
 directories. It checks both genesis files and the manifest, then removes
 the temporary directory even on failure.
 
+`go test ./internal/specdiff` compares both rendered consensus configs with
+pinned upstream snapshots offline. A separate weekly workflow reports changes
+in the latest stable release. See [consensus config checks](internal/specdiff/README.md)
+for the comparison rules and baseline update procedure.
+
 ### CI and image releases
 
 Pull requests to `main` run the Go checks and the [Compose smoke test](example/example.md#smoke-tests)
