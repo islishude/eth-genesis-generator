@@ -31,10 +31,13 @@ The [weekly check](../../.github/workflows/consensus-specs.yaml) also runs
 manually from the Actions tab. It compares both snapshots directly with the
 latest stable GitHub release, including fields omitted from devnets. It
 ignores comments, mapping order and schedule entry order. It preserves
-integer precision and the width of hexadecimal values.
+integer precision and the width of hexadecimal values. Only standard YAML
+maps (`!!map`) and sequences (`!!seq`) are accepted as collections.
 
 Added, removed and changed fields appear in the job log and summary by preset.
-Differences fail the job for review. The workflow cannot update the repository.
+If one preset fails to download or parse, the summary includes the error and
+the results for the other preset. Differences and errors both fail the job.
+The workflow cannot update the repository.
 To compare a local consensus-specs checkout, run
 `go run ./internal/specdiff /path/to/consensus-specs/configs`.
 

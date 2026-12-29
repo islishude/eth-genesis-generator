@@ -1,8 +1,11 @@
 package main
 
 import (
+	"errors"
 	"io/fs"
+	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -71,9 +74,46 @@ func TestCompareBothUpstreamConfigs(t *testing.T) {
 	if err != nil || !slices.Equal(changes, want) {
 		t.Fatalf("changes %v, err %v, want %v", changes, err, want)
 	}
+	for _, tc := range []struct{ broken, valid string }{
+		{"mainnet", "minimal"},
+		{"minimal", "mainnet"},
+	} {
+		broken := maps.Clone(release)
+		broken[tc.broken+".yaml"] = &fstest.MapFile{Data: []byte("BLOB_SCHEDULE: [")}
+		var stdout, stderr strings.Builder
+		code := run(broken, &stdout, &stderr)
+		if code != 2 || !strings.Contains(stderr.String(), tc.broken) {
+			t.Errorf("invalid %s: exit %d, stderr %q", tc.broken, code, stderr.String())
+		}
+		if !strings.Contains(stdout.String(), tc.valid+" added NEW_FIELD = 1") || strings.Contains(stdout.String(), "No configuration changes.") {
+			t.Errorf("invalid %s: unexpected report %q", tc.broken, stdout.String())
+		}
+	}
 	delete(release, "minimal.yaml")
-	if _, err := compare(release); err == nil {
-		t.Fatal("missing minimal config must fail the comparison")
+	if changes, err := compare(release); !errors.Is(err, fs.ErrNotExist) || !slices.Equal(changes, want[:1]) {
+		t.Errorf("missing minimal: changes %v, err %v", changes, err)
+	}
+	delete(release, "mainnet.yaml")
+	_, err = compare(release)
+	if err == nil || !strings.Contains(err.Error(), "mainnet.yaml") || !strings.Contains(err.Error(), "minimal.yaml") {
+		t.Errorf("expected both missing files in error, got %v", err)
+	}
+}
+
+func TestCollectionTags(t *testing.T) {
+	for _, tc := range []struct{ input, tag string }{
+		{"BLOB_SCHEDULE: !!omap []", "!!omap"},
+		{"GAS_LIMIT_SCHEDULE: [!!set {EPOCH: null}]", "!!set"},
+		{"!!set {PRESET_BASE: null}", "!!set"},
+	} {
+		if _, err := parse([]byte(tc.input)); err == nil || !strings.Contains(err.Error(), tc.tag) {
+			t.Errorf("expected error naming %s for %q, got %v", tc.tag, tc.input, err)
+		}
+	}
+
+	got, err := parse([]byte("!!map {BLOB_SCHEDULE: !!seq [!!map {EPOCH: 4}]}"))
+	if err != nil || got["BLOB_SCHEDULE"] != `[{"EPOCH": 4}]` {
+		t.Fatalf("explicit map and sequence tags: got %v, err %v", got, err)
 	}
 }
 

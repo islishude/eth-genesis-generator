@@ -32,14 +32,20 @@ jobs:
             exit 1
           fi
           dir=$(mktemp -d)
+          go build -o "$dir/specdiff" ./internal/specdiff
           echo "Comparing with $repo $tag"
           for preset in mainnet minimal; do
-            gh api -H 'Accept: application/vnd.github.raw+json' \
-              "repos/$repo/contents/configs/$preset.yaml?ref=$tag" > "$dir/$preset.yaml"
+            # Leave failed downloads missing so specdiff can report both presets.
+            if gh api -H 'Accept: application/vnd.github.raw+json' \
+              "repos/$repo/contents/configs/$preset.yaml?ref=$tag" > "$dir/$preset.tmp"; then
+              mv "$dir/$preset.tmp" "$dir/$preset.yaml"
+            else
+              echo "::error::Failed to download $preset.yaml from $repo $tag"
+            fi
           done
 
           status=0
-          go run ./internal/specdiff "$dir" | tee "$dir/report" || status=$?
+          "$dir/specdiff" "$dir" 2>&1 | tee "$dir/report" || status=$?
           {
             echo "### [$repo $tag](https://github.com/$repo/releases/tag/$tag)"
             echo
