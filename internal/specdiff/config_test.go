@@ -114,7 +114,7 @@ func clientDefaults(preset string) fields {
 	return extra
 }
 
-func checkDefaults(preset string, upstream, generated fields) []string {
+func expectedDefaults(preset string, upstream fields) (fields, []string) {
 	unclassified := maps.Clone(upstream)
 	var issues []string
 	take := func(key string) string {
@@ -145,6 +145,11 @@ func checkDefaults(preset string, upstream, generated fields) []string {
 		issues = append(issues, fmt.Sprintf("%s unclassified upstream %s = %s", preset, key, v))
 	}
 	slices.Sort(issues)
+	return want, issues
+}
+
+func checkDefaults(preset string, upstream, generated fields) []string {
+	want, issues := expectedDefaults(preset, upstream)
 	return append(issues, diff(preset, want, generated)...)
 }
 

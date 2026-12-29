@@ -326,6 +326,12 @@ pinned upstream snapshots offline. A separate weekly workflow reports changes
 in the latest stable release. See [consensus config checks](internal/specdiff/README.md)
 for the comparison rules and baseline update procedure.
 
+When upgrading Prysm or Lighthouse, run `make client-spec` with Docker.
+It generates a fresh Gloas devnet for each preset, verifies both nodes'
+genesis identities and compares their `/eth/v1/config/spec` responses with
+the expected values and each other. See the [client upgrade check](internal/specdiff/README.md#client-upgrades)
+for image overrides, the shared test-only Heze version and API coverage.
+
 ### CI and image releases
 
 Pull requests to `main` run the Go checks and the [Compose smoke test](example/example.md#smoke-tests)

@@ -25,6 +25,69 @@ The test fails on an unclassified field, a stale rule or a difference between
 expected and generated values. Add a reason next to any new exception and
 test its exact value or absence. Avoid wildcard exemptions for future forks.
 
+## Client upgrades
+
+Run `make client-spec` from the repository root with Go, Bash, Docker,
+`curl` and `openssl`. This opt-in check builds the current CLI and starts
+two real beacon nodes per preset. Ordinary Go tests exercise the comparison
+offline. The live run always bypasses the Go test cache.
+
+Override any image on the command line. The following command shows the
+defaults in [clients.sh](clients.sh). Use matching Prysm revisions with
+separate minimal and mainnet builds, and a Lighthouse build supporting both
+presets. Prefer immutable tags or digests. If a tag moves, pull it again
+before running the check. The test reports the running versions from
+`/eth/v1/node/version`.
+
+```sh
+make client-spec \
+  PRYSM_MINIMAL_IMAGE=ethpandaops/prysm-beacon-chain:develop-minimal-5363985 \
+  PRYSM_MAINNET_IMAGE=ethpandaops/prysm-beacon-chain:develop-5363985 \
+  LIGHTHOUSE_IMAGE=sigp/lighthouse:v9.0.0
+```
+
+For each preset the script runs `ethgen init` with chain ID 754157, 64
+validators, Gloas, `system,utils` contracts and `SLOT_DURATION_MS=2000`,
+then runs `ethgen generate` once. Both nodes mount the same read-only copy
+of the consensus files. The only addition to the copy is
+`HEZE_FORK_VERSION: 0x080b81ed`. Prysm at `5363985` inherits a conflicting
+built-in version without it. Naming the devnet `mainnet` can select the
+embedded mainnet genesis instead. Both nodes must report the test version
+and the far-future Heze epoch. The original YAML and SSZ stay unchanged.
+
+The check uses a temporary Docker network, random loopback ports and private
+temporary directories. It never mounts validator keys or starts validators.
+It removes containers and temporary data on exit. Use the separate
+[Compose smoke test](../../example/example.md#smoke-tests) for block production
+and finality.
+
+### What the check compares
+
+- Compare the original `config.yaml` with the pinned config rules above,
+  applying the local chain ID, fork versions, resolved genesis time and
+  two-second slots. A missing field fails even if both nodes supply the
+  correct default.
+- Match each `/eth/v1/beacon/genesis` response to the manifest's genesis
+  time, validators root and genesis fork version.
+- Compare both `/eth/v1/config/spec` responses against the same expectations
+  and each other. Include every constant that differs between the two
+  [module-pinned presets](../../go.mod) in `eth-beacon-genesis`, including
+  `SLOTS_PER_EPOCH` and `SYNC_COMMITTEE_SIZE`. Accept quoted and bare
+  decimal integers without rounding, and ignore hex case while preserving
+  byte width.
+
+| Gloas parameter | minimal | mainnet |
+| --- | ---: | ---: |
+| `CHURN_LIMIT_QUOTIENT_GLOAS` | 16 | 32768 |
+| `CONSOLIDATION_CHURN_LIMIT_QUOTIENT` | 32 | 65536 |
+| `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS` | 128000000000 | 256000000000 |
+
+The seven legacy and inclusion list fields in
+[`optionalAPIFields`](clients_test.go) are absent from both pinned APIs.
+Only Prysm may omit `ATTESTER_SLASHINGS_DISABLED_EPOCH`. If a client
+publishes any of these fields, its value must match. Review these exceptions
+when upgrading. Unrelated client-specific keys are outside the comparison.
+
 ## Upstream releases
 
 The [weekly check](../../.github/workflows/consensus-specs.yaml) also runs
@@ -54,5 +117,4 @@ To compare a local consensus-specs checkout, run
    or client-only field now has an upstream definition.
 4. Run `make all smoke` and compare the new baseline with the same upstream
    checkout. The comparison should exit successfully. For client upgrades,
-   also compare both clients' `/eth/v1/config/spec` responses against the
-   same generated YAML and verify fork activation and finality.
+   also run `make client-spec` and verify fork activation and finality.
