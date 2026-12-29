@@ -37,16 +37,28 @@ func clientFixture(t *testing.T, preset string) fstest.MapFS {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec, err := readConfig(beaconpresets.PresetsFS, preset+".yaml")
+	ssz, err := readConfig(beaconpresets.PresetsFS, preset+".yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	rendered, err := parse([]byte(raw))
+	spec, err := parse([]byte(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for k, v := range rendered {
+	for k, v := range spec {
 		spec[k] = strings.Trim(v, `"`)
+	}
+	// Pin the API keys independently of the checker's preset comparison.
+	for key := range strings.FieldsSeq(`
+		EPOCHS_PER_ETH1_VOTING_PERIOD EPOCHS_PER_HISTORICAL_VECTOR EPOCHS_PER_SLASHINGS_VECTOR
+		EPOCHS_PER_SYNC_COMMITTEE_PERIOD INACTIVITY_PENALTY_QUOTIENT MAX_ATTESTER_SLASHING_SIZE
+		MAX_BUILDERS_PER_WITHDRAWALS_SWEEP MAX_COMMITTEES_PER_SLOT MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP
+		MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE MAX_VALIDATORS_PER_WITHDRAWALS_SWEEP MAX_WITHDRAWALS_PER_PAYLOAD
+		MIN_SLASHING_PENALTY_QUOTIENT PENDING_CONSOLIDATIONS_LIMIT PENDING_PARTIAL_WITHDRAWALS_LIMIT
+		PROPORTIONAL_SLASHING_MULTIPLIER PTC_SIZE SHUFFLE_ROUND_COUNT SLOTS_PER_EPOCH
+		SLOTS_PER_HISTORICAL_ROOT SYNC_COMMITTEE_SIZE TARGET_COMMITTEE_SIZE UPDATE_TIMEOUT
+	`) {
+		spec[key] = ssz[key]
 	}
 	spec["HEZE_FORK_VERSION"] = "0x080b81ed"
 	spec["HEZE_FORK_EPOCH"] = "18446744073709551615"
@@ -58,7 +70,6 @@ func clientFixture(t *testing.T, preset string) fstest.MapFS {
 	}
 	prysm := maps.Clone(spec)
 	delete(prysm, "ATTESTER_SLASHINGS_DISABLED_EPOCH")
-	prysm["EXTRA"] = "ignored"
 	genesis := fields{"genesis_time": "1700000100", "genesis_validators_root": "0x1234", "genesis_fork_version": "0x000b81ed"}
 	return fstest.MapFS{
 		"manifest.json": {Data: []byte(`{"chain_id":754157,"state_version":"gloas","validator_count":64,
@@ -83,7 +94,7 @@ func TestClientExpectations(t *testing.T) {
 		t.Run(tc.preset, func(t *testing.T) {
 			files := clientFixture(t, tc.preset)
 			r, err := checkClients(tc.preset, files)
-			if err != nil || len(r.differences) != 0 || r.yamlKeys != 100 || r.shared != 117 {
+			if err != nil || len(r.differences) != 0 || r.yamlKeys != 100 || r.shared != len(r.prysm.spec) {
 				t.Fatalf("got %d YAML and %d shared spec fields, differences %v, error %v", r.yamlKeys, r.shared, r.differences, err)
 			}
 			s := r.prysm.spec
@@ -91,13 +102,22 @@ func TestClientExpectations(t *testing.T) {
 				s["CONSOLIDATION_CHURN_LIMIT_QUOTIENT"] != tc.consolidation || s["MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS"] != tc.activation {
 				t.Error("unexpected preset constants or Gloas limits")
 			}
-			// Pin the required coverage separately for each client.
-			for client, count := range map[string]int{"Prysm": 117, "Lighthouse": 118} {
+			for client, spec := range map[string]fields{"Prysm": r.prysm.spec, "Lighthouse": r.lighthouse.spec} {
+				want := maps.Clone(spec)
 				empty := maps.Clone(files)
 				empty[client+"-spec.json"] = responseFile(t, fields{})
 				r, err := checkClients(tc.preset, empty)
-				if err != nil || len(r.differences) != count {
-					t.Errorf("missing %s fields: got %d, want %d, error %v", client, len(r.differences), count, err)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, d := range r.differences {
+					if _, ok := want[d.key]; !ok {
+						t.Errorf("unexpected missing %s field %s", client, d.key)
+					}
+					delete(want, d.key)
+				}
+				if len(want) != 0 {
+					t.Errorf("unchecked %s fields: %v", client, slices.Sorted(maps.Keys(want)))
 				}
 			}
 		})
@@ -121,6 +141,8 @@ func TestClientDrift(t *testing.T) {
 	delete(l, "ATTESTER_SLASHINGS_DISABLED_EPOCH")
 	p["SLOTS_PER_EPOCH"] = "32"
 	l["SLOT_DURATION_MS"] = "6000"
+	p["EXTRA"] = "ignored"
+	p["HEZE_FORK_VERSION"] = "0x08000000"
 	p["HEZE_FORK_EPOCH"] = "0"
 	p["MAX_REQUEST_INCLUSION_LIST"] = "17"
 	files["Prysm-spec.json"] = responseFile(t, p)
@@ -133,35 +155,57 @@ func TestClientDrift(t *testing.T) {
 		t.Fatal(err)
 	}
 	const future = "18446744073709551615"
-	for _, want := range []difference{
-		{"CHURN_LIMIT_QUOTIENT_GLOAS", "16", "16", "32768", "32768"},
-		{"HEZE_FORK_VERSION", "<absent>", "0x080b81ed", "0x080b81ed", "0x080b81ed"},
-		{"CONSOLIDATION_CHURN_LIMIT_QUOTIENT", "32", "32", "65536", "32"},
-		{"MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS", "128000000000", "128000000000", "128000000000", "<missing>"},
-		{"MIN_BUILDER_WITHDRAWABILITY_DELAY", "2", "2", "<missing>", "<missing>"},
-		{"ATTESTER_SLASHINGS_DISABLED_EPOCH", future, future, "<missing>", "<missing>"},
-		{"SLOTS_PER_EPOCH", "8", "-", "32", "8"},
-		{"SLOT_DURATION_MS", "2000", "2000", "2000", "6000"},
-		{"HEZE_FORK_EPOCH", future, "-", "0", future},
-		{"MAX_REQUEST_INCLUSION_LIST", "16", "16", "17", "<missing>"},
+	want := []difference{
 		{"genesis_time", "1700000100", "-", "1606824023", "1700000100"},
 		{"genesis_validators_root", "0x1234", "-", "0xabcd", "0x1234"},
+		{"ATTESTER_SLASHINGS_DISABLED_EPOCH", future, future, "<missing>", "<missing>"},
+		{"CHURN_LIMIT_QUOTIENT_GLOAS", "16", "16", "32768", "32768"},
+		{"CONSOLIDATION_CHURN_LIMIT_QUOTIENT", "32", "32", "65536", "32"},
+		{"HEZE_FORK_VERSION", "<absent>", "0x080b81ed", "-", "-"},
+		{"MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS", "128000000000", "128000000000", "128000000000", "<missing>"},
+		{"MAX_REQUEST_INCLUSION_LIST", "16", "16", "17", "<missing>"},
+		{"MIN_BUILDER_WITHDRAWABILITY_DELAY", "2", "2", "<missing>", "<missing>"},
+		{"SLOT_DURATION_MS", "2000", "2000", "2000", "6000"},
+		{"HEZE_FORK_EPOCH", future, "-", "0", future},
+		{"HEZE_FORK_VERSION", "0x080b81ed", "-", "0x08000000", "0x080b81ed"},
+		{"SLOTS_PER_EPOCH", "8", "-", "32", "8"},
+	}
+	if !slices.Equal(r.differences, want) {
+		t.Errorf("got %v\nwant %v", r.differences, want)
+	}
+}
+
+func TestInvalidManifest(t *testing.T) {
+	files := clientFixture(t, "minimal")
+	files["manifest.json"].Data = []byte(`{"chain_id":1,"state_version":"fulu","validator_count":2,"genesis_fork_version":"0x00000000"}`)
+	raw := files["consensus/config.yaml"]
+	raw.Data = bytes.Replace(raw.Data, []byte("CHURN_LIMIT_QUOTIENT_GLOAS: 16"), nil, 1)
+	r, err := checkClients("minimal", files)
+	for _, part := range []string{
+		"chain_id: expected 754157, got 1", "state_version: expected gloas, got fulu",
+		"validator_count: expected 64, got 2", "genesis_fork_version: expected 0x000b81ed, got 0x00000000",
+		"genesis_time: expected", "genesis_validators_root: expected",
 	} {
-		if !slices.Contains(r.differences, want) {
-			t.Errorf("missing %v in %v", want, r.differences)
+		if err == nil || !strings.Contains(err.Error(), part) {
+			t.Errorf("missing %q in %v", part, err)
 		}
+	}
+	want := []difference{{"CHURN_LIMIT_QUOTIENT_GLOAS", "16", "<missing>", "16", "16"}}
+	if !slices.Equal(r.differences, want) {
+		t.Errorf("got %v, want %v", r.differences, want)
 	}
 }
 
 func TestPartialCollection(t *testing.T) {
 	files := clientFixture(t, "minimal")
+	delete(files, "manifest.json")
 	delete(files, "Prysm-spec.json")
 	files["Prysm-version.json"] = files["Lighthouse-version.json"]
 	files["Prysm-genesis.json"] = &fstest.MapFile{Data: []byte(`{"data":null}`)}
 	raw := files["consensus/config.yaml"]
 	raw.Data = bytes.Replace(raw.Data, []byte("CHURN_LIMIT_QUOTIENT_GLOAS: 16"), nil, 1)
 	r, err := checkClients("minimal", files)
-	for _, part := range []string{"Prysm-spec.json", "expected Prysm", "Prysm-genesis.json"} {
+	for _, part := range []string{"manifest.json", "Prysm-spec.json", "expected Prysm", "Prysm-genesis.json"} {
 		if err == nil || !strings.Contains(err.Error(), part) {
 			t.Errorf("missing %s error in %v", part, err)
 		}

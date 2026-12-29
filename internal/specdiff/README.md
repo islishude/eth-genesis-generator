@@ -55,9 +55,10 @@ and the far-future Heze epoch. The original YAML and SSZ stay unchanged.
 
 The check uses a temporary Docker network, random loopback ports and private
 temporary directories. It never mounts validator keys or starts validators.
-It removes containers and temporary data on exit. Use the separate
-[Compose smoke test](../../example/example.md#smoke-tests) for block production
-and finality.
+The Make target cleans up the Go test directory and validator files even
+on Ctrl-C. The collector removes its containers and network on exit.
+Use the separate [Compose smoke test](../../example/example.md#smoke-tests)
+for block production and finality.
 
 ### What the check compares
 
@@ -65,8 +66,9 @@ and finality.
 six API responses from a directory or an in-memory test fixture. Each
 difference shows the expected value, original YAML and both client values.
 `<missing>` marks an omitted field. A dash indicates an inapplicable or
-unavailable source. A collection error fails the run and leaves the other
-node's responses and original config available for comparison.
+unavailable source. Unexpected YAML keys are reported separately from API
+values. Manifest and collection errors fail the run while preserving checks
+that can use the remaining data.
 
 - Compare the original `config.yaml` with the pinned config rules above,
   applying the local chain ID, fork versions, resolved genesis time and

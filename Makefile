@@ -53,8 +53,14 @@ smoke: build
 	test -s "$$tmpdir/artifacts/consensus/genesis.ssz"; \
 	test -s "$$tmpdir/artifacts/manifest.json"
 
+# An interrupted go test can skip t.TempDir cleanup and leave validator keys.
 client-spec: build
-	go test -count=1 -v -run '^TestClientSpecs$$' ./internal/specdiff -args -ethgen "$(abspath $(BIN))"
+	@set -eu; \
+	tmpdir=$$(mktemp -d); \
+	trap 'rm -rf "$$tmpdir"' EXIT; \
+	trap 'exit 1' INT TERM; \
+	GOTMPDIR="$$tmpdir" go test -count=1 -v -run '^TestClientSpecs$$' ./internal/specdiff \
+		-args -ethgen "$(abspath $(BIN))"
 
 clean:
 	rm -rf $(BIN_DIR)

@@ -46,44 +46,70 @@ type clientReport struct {
 // Return all usable observations even if an endpoint failed.
 func checkClients(preset string, input fs.FS) (clientReport, error) {
 	var r clientReport
-	data, err := fs.ReadFile(input, "manifest.json")
+	config, extra, err := clientExpectations(preset)
 	if err != nil {
 		return r, err
 	}
-	var m artifacts.Manifest
-	if err := json.Unmarshal(data, &m); err != nil {
-		return r, fmt.Errorf("manifest.json: %w", err)
-	}
-	if m.ChainID != chainID || m.StateVersion != "gloas" || m.ValidatorCount != validatorCount ||
-		m.GenesisTime == 0 || m.GenesisValidatorsRoot == "" || m.GenesisForkVersion != forkVersion(0) {
-		return r, fmt.Errorf("manifest.json: expected a %d-validator Gloas devnet on chain %d", validatorCount, chainID)
-	}
-	genesis := fields{
-		"genesis_time":            strconv.FormatUint(m.GenesisTime, 10),
-		"genesis_validators_root": m.GenesisValidatorsRoot,
-		"genesis_fork_version":    m.GenesisForkVersion,
-	}
-	config, extra, err := clientExpectations(preset, m.GenesisTime)
-	if err != nil {
-		return r, err
-	}
+	genesis, manifestErr := readGenesis(input)
 	raw, yamlErr := readConfig(input, "consensus/config.yaml")
 	if yamlErr != nil {
 		yamlErr = fmt.Errorf("config.yaml: %w", yamlErr)
+	}
+	r.yamlKeys = len(raw)
+	if ts, ok := genesis["genesis_time"]; ok {
+		config["MIN_GENESIS_TIME"] = ts
+	} else {
+		// Only this config field depends on the resolved timestamp.
+		delete(config, "MIN_GENESIS_TIME")
+		delete(raw, "MIN_GENESIS_TIME")
 	}
 	var pErr, lErr error
 	r.prysm, pErr = readNode(input, "Prysm")
 	r.lighthouse, lErr = readNode(input, "Lighthouse")
 	r.compare(genesis, nil, r.prysm.genesis, r.lighthouse.genesis)
-	r.yamlKeys = len(raw)
 	r.shared = r.compare(config, raw, r.prysm.spec, r.lighthouse.spec)
 	r.shared += r.compare(extra, nil, r.prysm.spec, r.lighthouse.spec)
-	return r, errors.Join(yamlErr, pErr, lErr)
+	return r, errors.Join(manifestErr, yamlErr, pErr, lErr)
+}
+
+// The fork version is fixed by the scenario. Only the time and validators
+// root need to come from the generated manifest.
+func readGenesis(input fs.FS) (fields, error) {
+	genesis := fields{"genesis_fork_version": forkVersion(0)}
+	data, err := fs.ReadFile(input, "manifest.json")
+	if err != nil {
+		return genesis, err
+	}
+	var m artifacts.Manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return genesis, fmt.Errorf("manifest.json: %w", err)
+	}
+	var errs []error
+	check := func(key string, want, got any) {
+		if got != want {
+			errs = append(errs, fmt.Errorf("manifest.json %s: expected %v, got %v", key, want, got))
+		}
+	}
+	check("chain_id", uint64(chainID), m.ChainID)
+	check("state_version", "gloas", m.StateVersion)
+	check("validator_count", uint64(validatorCount), m.ValidatorCount)
+	check("genesis_fork_version", genesis["genesis_fork_version"], m.GenesisForkVersion)
+	if m.GenesisTime == 0 {
+		errs = append(errs, errors.New("manifest.json genesis_time: expected a positive timestamp, got 0"))
+	} else {
+		genesis["genesis_time"] = strconv.FormatUint(m.GenesisTime, 10)
+	}
+	if m.GenesisValidatorsRoot == "" {
+		errs = append(errs, errors.New("manifest.json genesis_validators_root: expected a nonempty root, got an empty string"))
+	} else {
+		genesis["genesis_validators_root"] = m.GenesisValidatorsRoot
+	}
+	return genesis, errors.Join(errs...)
 }
 
 // Keep the original YAML expectations separate from constants that only
 // appear in the APIs. Neither set depends on the clients or generated YAML.
-func clientExpectations(preset string, genesisTime uint64) (fields, fields, error) {
+func clientExpectations(preset string) (fields, fields, error) {
 	upstream, err := baseline(preset)
 	if err != nil {
 		return nil, nil, err
@@ -95,7 +121,6 @@ func clientExpectations(preset string, genesisTime uint64) (fields, fields, erro
 	config["DEPOSIT_CHAIN_ID"] = strconv.Itoa(chainID)
 	config["DEPOSIT_NETWORK_ID"] = strconv.Itoa(chainID)
 	config["MIN_GENESIS_ACTIVE_VALIDATOR_COUNT"] = strconv.Itoa(validatorCount)
-	config["MIN_GENESIS_TIME"] = strconv.FormatUint(genesisTime, 10)
 	config["SLOT_DURATION_MS"] = strconv.Itoa(slotMS)
 	config["SECONDS_PER_SLOT"] = strconv.Itoa(slotMS / 1000)
 	for i, fork := range strings.Fields("GENESIS ALTAIR BELLATRIX CAPELLA DENEB ELECTRA FULU GLOAS") {
@@ -211,9 +236,10 @@ func (r *clientReport) compare(want, raw, prysm, lighthouse fields) int {
 	maps.Copy(keys, raw)
 	shared := 0
 	for _, key := range slices.Sorted(maps.Keys(keys)) {
-		expected, required := want[key]
-		if !required {
-			expected = "<absent>"
+		expected, known := want[key]
+		if !known {
+			r.differences = append(r.differences, difference{key, "<absent>", raw[key], "-", "-"})
+			continue
 		}
 		api, err := strconv.Unquote(expected)
 		if err != nil {
@@ -224,12 +250,12 @@ func (r *clientReport) compare(want, raw, prysm, lighthouse fields) int {
 		y, yok := observe(raw, key, expected, false)
 		p, pok := observe(prysm, key, api, optional || key == "ATTESTER_SLASHINGS_DISABLED_EPOCH")
 		l, lok := observe(lighthouse, key, api, optional)
-		if !required || !yok || !pok || !lok {
+		if !yok || !pok || !lok {
 			r.differences = append(r.differences, difference{key, expected, y, p, l})
 		}
 		_, hasP := prysm[key]
 		_, hasL := lighthouse[key]
-		if required && hasP && hasL {
+		if hasP && hasL {
 			shared++
 		}
 	}
