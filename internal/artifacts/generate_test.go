@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -110,21 +111,40 @@ func checkBlobLimits(t *testing.T, chain *params.ChainConfig, timestamp uint64, 
 	}
 }
 
-func checkBeaconBlobSchedule(t *testing.T, dir string, want ...map[string]uint64) {
+func checkBeaconConfig(t *testing.T, dir, preset string, wantSchedule ...map[string]uint64) {
 	t.Helper()
-	// The beacon genesis loader only reads scalar values.
+	// Read the file directly. The genesis loader skips sequences and can
+	// supply preset defaults for missing scalar values.
 	data, err := os.ReadFile(filepath.Join(dir, "consensus/config.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	type limits struct {
+		ChurnQuotient         uint64 `yaml:"CHURN_LIMIT_QUOTIENT_GLOAS"`
+		ConsolidationQuotient uint64 `yaml:"CONSOLIDATION_CHURN_LIMIT_QUOTIENT"`
+		MaxActivation         uint64 `yaml:"MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS"`
+	}
 	var cl struct {
-		Schedule []map[string]uint64 `yaml:"BLOB_SCHEDULE"`
+		Schedule                       []map[string]uint64 `yaml:"BLOB_SCHEDULE"`
+		Churn                          limits              `yaml:",inline"`
+		AttesterSlashingsDisabledEpoch uint64              `yaml:"ATTESTER_SLASHINGS_DISABLED_EPOCH"`
 	}
 	if err := yaml.Unmarshal(data, &cl); err != nil {
 		t.Fatal(err)
 	}
-	if cl.Schedule == nil || !slices.EqualFunc(cl.Schedule, want, maps.Equal) {
-		t.Fatalf("BLOB_SCHEDULE = %v, want %v", cl.Schedule, want)
+	if cl.Schedule == nil || !slices.EqualFunc(cl.Schedule, wantSchedule, maps.Equal) {
+		t.Fatalf("BLOB_SCHEDULE = %v, want %v", cl.Schedule, wantSchedule)
+	}
+	if cl.AttesterSlashingsDisabledEpoch != math.MaxUint64 {
+		t.Errorf("ATTESTER_SLASHINGS_DISABLED_EPOCH = %d, want far future", cl.AttesterSlashingsDisabledEpoch)
+	}
+	// Validator cycle values from the pinned ethereum/consensus-specs configs.
+	want := limits{32768, 65536, 256000000000}
+	if preset == "minimal" {
+		want = limits{16, 32, 128000000000}
+	}
+	if cl.Churn != want {
+		t.Errorf("Gloas churn limits = %+v, want %+v", cl.Churn, want)
 	}
 }
 
@@ -197,7 +217,7 @@ func TestGenesisSSZWithCustomTiming(t *testing.T) {
 					t.Fatal("execution genesis differs from manifest")
 				}
 				if fork == "fulu" {
-					checkBeaconBlobSchedule(t, dir,
+					checkBeaconConfig(t, dir, preset,
 						map[string]uint64{"EPOCH": 2, "MAX_BLOBS_PER_BLOCK": 15},
 						map[string]uint64{"EPOCH": 4, "MAX_BLOBS_PER_BLOCK": 21},
 					)
@@ -233,7 +253,7 @@ func TestGenesisSSZWithCustomTiming(t *testing.T) {
 					}
 					return
 				}
-				checkBeaconBlobSchedule(t, dir, map[string]uint64{"EPOCH": 0, "MAX_BLOBS_PER_BLOCK": 21})
+				checkBeaconConfig(t, dir, preset, map[string]uint64{"EPOCH": 0, "MAX_BLOBS_PER_BLOCK": 21})
 				checkBlobLimits(t, el.Config, el.Timestamp, *params.DefaultBPO2BlobConfig)
 				var state gloas.BeaconState
 				if err := beaconutils.GetDynSSZ(spec).UnmarshalSSZ(&state, data); err != nil {
@@ -317,7 +337,7 @@ func TestBlobSchedule(t *testing.T) {
 			}
 			check("bpo1", chain.BPO1Time, chain.BlobScheduleConfig.BPO1, tc.first)
 			check("bpo2", chain.BPO2Time, chain.BlobScheduleConfig.BPO2, tc.second)
-			checkBeaconBlobSchedule(t, dir, wantSchedule...)
+			checkBeaconConfig(t, dir, cfg.Consensus.PresetBase, wantSchedule...)
 		})
 	}
 }

@@ -139,15 +139,20 @@ window to that delay plus half the preset's `CHURN_LIMIT_QUOTIENT`, in epochs.
 | `AGGREGATE_DUE_BPS` | basis points | 6667 | 6667 |
 | `SYNC_MESSAGE_DUE_BPS` | basis points | 3333 | 3333 |
 | `CONTRIBUTION_DUE_BPS` | basis points | 6667 | 6667 |
-| `MIN_BUILDER_WITHDRAWABILITY_DELAY` | epochs | 4096 | 2 |
+| `MIN_BUILDER_WITHDRAWABILITY_DELAY` | epochs | 64 | 2 |
 | `ATTESTATION_DUE_BPS_GLOAS` | basis points | 2500 | 2500 |
 | `AGGREGATE_DUE_BPS_GLOAS` | basis points | 5000 | 5000 |
 | `SYNC_MESSAGE_DUE_BPS_GLOAS` | basis points | 2500 | 2500 |
 | `CONTRIBUTION_DUE_BPS_GLOAS` | basis points | 5000 | 5000 |
+| `PAYLOAD_DUE_BPS` | basis points | 5000 | 5000 |
 | `PAYLOAD_ATTESTATION_DUE_BPS` | basis points | 7500 | 7500 |
 | `VIEW_FREEZE_CUTOFF_BPS` | basis points | 7500 | 7500 |
 | `INCLUSION_LIST_SUBMISSION_DUE_BPS` | basis points | 6667 | 6667 |
 | `PROPOSER_INCLUSION_LIST_CUTOFF_BPS` | basis points | 9167 | 9167 |
+
+Earlier templates inherited a mainnet builder withdrawal delay of 4096 epochs.
+To reproduce that setting when regenerating a network, set
+`consensus.params.MIN_BUILDER_WITHDRAWABILITY_DELAY` to `4096` explicitly.
 
 ### Glamsterdam at genesis
 
@@ -155,6 +160,13 @@ window to that delay plus half the preset's `CHURN_LIMIT_QUOTIENT`, in epochs.
 absent from an existing YAML file, `generate` also selects Gloas/Amsterdam.
 Use clients that support both forks and fresh data directories for a new
 genesis.
+
+`ethgen` writes the selected preset's Gloas validator churn limits directly to
+`consensus/config.yaml`. This keeps clients with different defaults aligned
+whether Gloas activates at genesis or in a later epoch. The local
+`GAS_LIMIT_SCHEDULE` is empty, so public network gas limit changes do not
+apply to the devnet. Both presets leave [EIP-8560](https://github.com/ethereum/consensus-specs/pull/6072)
+unscheduled by setting `ATTESTER_SLASHINGS_DISABLED_EPOCH` to the far future.
 
 To keep the previous Fulu/Osaka default, pass `--fork fulu` or set
 `consensus.fork` to `fulu`. Existing templates that specify Fulu still work.
@@ -308,6 +320,11 @@ lint, and runs the Go tests. Use `make format` to apply formatting changes.
 `make smoke` builds the CLI and exercises `init` and `generate` in separate
 directories. It checks both genesis files and the manifest, then removes
 the temporary directory even on failure.
+
+`go test ./internal/specdiff` compares both rendered consensus configs with
+pinned upstream snapshots offline. A separate weekly workflow reports changes
+in the latest stable release. See [consensus config checks](internal/specdiff/README.md)
+for the comparison rules and baseline update procedure.
 
 ### CI and image releases
 
