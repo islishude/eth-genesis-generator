@@ -32,22 +32,20 @@ Run `make client-spec` from the repository root with Go, Bash, Docker,
 two real beacon nodes per preset. Ordinary Go tests exercise the comparison
 offline. The live run always bypasses the Go test cache.
 
-Override any image on the command line. The following command shows the
-defaults in [clients.sh](clients.sh). Use matching Prysm revisions with
-separate minimal and mainnet builds, and a Lighthouse build supporting both
-presets. Prefer immutable tags or digests. If a tag moves, pull it again
-before running the check. The test reports the running versions from
-`/eth/v1/node/version`.
+The following command shows the defaults in [clients.sh](clients.sh).
+Set `PRYSM_REV` once to select both `ethpandaops/prysm-beacon-chain` builds
+(`develop-minimal-<rev>` and `develop-<rev>`). The optional
+`PRYSM_MINIMAL_IMAGE` and `PRYSM_MAINNET_IMAGE` overrides take precedence
+for their respective presets. Use a Lighthouse image supporting both
+presets. Prefer immutable tags or digests and pull moving tags before
+running the check. The test logs each client's `/eth/v1/node/version`.
 
 ```sh
-make client-spec \
-  PRYSM_MINIMAL_IMAGE=ethpandaops/prysm-beacon-chain:develop-minimal-5363985 \
-  PRYSM_MAINNET_IMAGE=ethpandaops/prysm-beacon-chain:develop-5363985 \
-  LIGHTHOUSE_IMAGE=sigp/lighthouse:v9.0.0
+make client-spec PRYSM_REV=5363985 LIGHTHOUSE_IMAGE=sigp/lighthouse:v9.0.0
 ```
 
-For each preset the script runs `ethgen init` with chain ID 754157, 64
-validators, Gloas, `system,utils` contracts and `SLOT_DURATION_MS=2000`,
+For each preset the [Go test](clients_test.go) runs `ethgen init` with chain ID
+754157, 64 validators, Gloas, `system,utils` contracts and `SLOT_DURATION_MS=2000`,
 then runs `ethgen generate` once. Both nodes mount the same read-only copy
 of the consensus files. The only addition to the copy is
 `HEZE_FORK_VERSION: 0x080b81ed`. Prysm at `5363985` inherits a conflicting
@@ -62,6 +60,13 @@ It removes containers and temporary data on exit. Use the separate
 and finality.
 
 ### What the check compares
+
+[checkClients](clientcheck_test.go) reads the original config, manifest and
+six API responses from a directory or an in-memory test fixture. Each
+difference shows the expected value, original YAML and both client values.
+`<missing>` marks an omitted field. A dash indicates an inapplicable or
+unavailable source. A collection error fails the run and leaves the other
+node's responses and original config available for comparison.
 
 - Compare the original `config.yaml` with the pinned config rules above,
   applying the local chain ID, fork versions, resolved genesis time and
@@ -83,7 +88,7 @@ and finality.
 | `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS` | 128000000000 | 256000000000 |
 
 The seven legacy and inclusion list fields in
-[`optionalAPIFields`](clients_test.go) are absent from both pinned APIs.
+[`optionalAPIFields`](clientcheck_test.go) are absent from both pinned APIs.
 Only Prysm may omit `ATTESTER_SLASHINGS_DISABLED_EPOCH`. If a client
 publishes any of these fields, its value must match. Review these exceptions
 when upgrading. Unrelated client-specific keys are outside the comparison.
