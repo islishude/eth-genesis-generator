@@ -8,7 +8,7 @@ require (
 	github.com/ethpandaops/go-eth2-client v0.1.15
 	github.com/supranational/blst v0.3.17
 	github.com/tyler-smith/go-bip39 v1.1.0
-	github.com/urfave/cli/v3 v3.15.0
+	github.com/urfave/cli/v3 v3.17.1
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/text v0.45.0
