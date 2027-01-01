@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/ethereum/go-ethereum v1.17.12
 	github.com/ethpandaops/eth-beacon-genesis v0.0.10
-	github.com/ethpandaops/go-eth2-client v0.1.14
+	github.com/ethpandaops/go-eth2-client v0.1.15
 	github.com/supranational/blst v0.3.17
 	github.com/tyler-smith/go-bip39 v1.1.0
 	github.com/urfave/cli/v3 v3.15.0
