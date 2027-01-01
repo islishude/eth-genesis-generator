@@ -255,14 +255,12 @@ func TestGenesisSSZWithCustomTiming(t *testing.T) {
 						map[string]uint64{"EPOCH": 2, "MAX_BLOBS_PER_BLOCK": 15},
 						map[string]uint64{"EPOCH": 4, "MAX_BLOBS_PER_BLOCK": 21},
 					)
-					epochSeconds := uint64(32 * 4)
-					if preset == "minimal" {
-						epochSeconds = 8 * 4
-					}
+					// Check the EL schedule against the Beacon preset and emitted slot duration.
+					epochSeconds := values["SLOTS_PER_EPOCH"] * cl.Seconds
 					first := cfg.Network.GenesisTime + 2*epochSeconds
 					checkBlobLimits(t, el.Config, first-1, *params.DefaultPragueBlobConfig)
 					checkBlobLimits(t, el.Config, first, *params.DefaultBPO1BlobConfig)
-					boundary := cfg.Network.GenesisTime + 4*epochSeconds
+					boundary := cfg.Network.GenesisTime + *cl.GloasEpoch*epochSeconds
 					if el.Config.IsAmsterdam(big.NewInt(1), boundary-1) || !el.Config.IsAmsterdam(big.NewInt(1), boundary) {
 						t.Fatalf("Amsterdam activation differs from %d", boundary)
 					}
