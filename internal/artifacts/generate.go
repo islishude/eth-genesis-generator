@@ -79,12 +79,7 @@ func Generate(cfg *appconfig.Config, outDir string, now time.Time) (*Manifest, e
 		return nil, fmt.Errorf("generate validator keystores: %w", err)
 	}
 
-	genesisResult, err := consensus.BuildGenesis(
-		elGenesis,
-		filepath.Join(outDir, "consensus", "config.yaml"),
-		filepath.Join(outDir, "validators", "mnemonics.yaml"),
-		cfg.OutputJSONEnabled(),
-	)
+	genesisResult, err := consensus.BuildGenesis(elGenesis, cfg, keystoreResult.PublicKeys)
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +126,7 @@ func Generate(cfg *appconfig.Config, outDir string, now time.Time) (*Manifest, e
 		ChainID:                cfg.Network.ChainID,
 		Fork:                   cfg.Consensus.Fork,
 		GenesisTime:            cfg.Network.GenesisTime,
-		ExecutionGenesisHash:   elGenesis.ToBlock().Hash().Hex(),
+		ExecutionGenesisHash:   genesisResult.ETH1Hash.Hex(),
 		GenesisValidatorsRoot:  genesisResult.GenesisValidatorsRoot.Hex(),
 		GenesisForkVersion:     fmt.Sprintf("0x%x", genesisResult.GenesisForkVersion),
 		StateVersion:           genesisResult.StateVersion,

@@ -1,129 +1,138 @@
 package consensus
 
 import (
-	"bytes"
 	"fmt"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core"
-	"github.com/ethpandaops/eth-beacon-genesis/beaconchain"
-	"github.com/ethpandaops/eth-beacon-genesis/beaconconfig"
-	"github.com/ethpandaops/eth-beacon-genesis/validators"
-	eth2http "github.com/ethpandaops/go-eth2-client/http"
 	"github.com/ethpandaops/go-eth2-client/spec"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
+	"github.com/ethpandaops/go-eth2-client/spec/altair"
+	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	dynssz "github.com/pk910/dynamic-ssz"
+
+	"github.com/islishude/eth-genesis-generator/internal/config"
+	"github.com/islishude/eth-genesis-generator/internal/consensus/presets"
+	"github.com/islishude/eth-genesis-generator/internal/keystores"
 )
 
 // GenesisResult contains the beacon genesis state and metadata derived from it.
 type GenesisResult struct {
-	// State is kept for callers that need to inspect the in-memory beacon state.
-	State *spec.VersionedBeaconState
-	// SSZ is the serialized consensus/genesis.ssz payload.
-	SSZ []byte
-	// JSON is the optional serialized consensus/genesis.json payload.
-	JSON []byte
-	// Validators is the number of validators present in the final state.
-	Validators int
-	// StateVersion is the active fork version name reported by the generated state.
-	StateVersion string
-	// ETH1Hash is the execution genesis block hash embedded in eth1_data.
+	State                 *all.BeaconState
+	SSZ                   []byte
+	JSON                  []byte
+	Validators            int
+	StateVersion          string
 	ETH1Hash              common.Hash
 	GenesisValidatorsRoot common.Hash
 	GenesisForkVersion    [4]byte
 }
 
-// BuildGenesis creates a beacon genesis state from execution genesis and CL input files.
-func BuildGenesis(elGenesis *core.Genesis, clConfigPath string, mnemonicsPath string, outputJSON bool) (*GenesisResult, error) {
-	clConfig, err := beaconconfig.LoadConfig(clConfigPath)
+// BuildGenesis uses only the resolved network configuration, the execution
+// genesis and public material from the same keys written to the keystores.
+func BuildGenesis(el *core.Genesis, cfg *config.Config, keys []keystores.PublicKeys) (*GenesisResult, error) {
+	preset, err := presets.Load(cfg.Consensus.PresetBase)
 	if err != nil {
-		return nil, fmt.Errorf("load consensus config: %w", err)
+		return nil, err
 	}
-
-	genesisVersion, ok := clConfig.GetBytes("GENESIS_FORK_VERSION")
-	if !ok || len(genesisVersion) != 4 {
-		return nil, fmt.Errorf("GENESIS_FORK_VERSION must contain four bytes")
+	codec := preset.Codec()
+	block := el.ToBlock()
+	if block.Time() != cfg.Network.GenesisTime {
+		return nil, fmt.Errorf("execution genesis time %d differs from consensus time %d", block.Time(), cfg.Network.GenesisTime)
 	}
-
-	genesisValidators, err := validators.GenerateValidatorsByMnemonic(mnemonicsPath)
+	state, genesisVersion, err := newState(cfg, preset, block.Hash())
 	if err != nil {
-		return nil, fmt.Errorf("generate validators: %w", err)
+		return nil, err
 	}
-
-	builder := beaconchain.NewGenesisBuilder(elGenesis, clConfig)
-	if builder == nil {
-		return nil, fmt.Errorf("no beacon genesis builder for configured fork")
+	if err := initializeValidators(state, cfg.Consensus, keys, preset, codec); err != nil {
+		return nil, fmt.Errorf("initialize validators: %w", err)
 	}
-
-	builder.AddValidators(genesisValidators)
-	state, err := builder.BuildState()
-	if err != nil {
-		return nil, fmt.Errorf("build beacon state: %w", err)
-	}
-
-	sszBytes, err := builder.Serialize(state, eth2http.ContentTypeSSZ)
-	if err != nil {
-		return nil, fmt.Errorf("serialize beacon state as ssz: %w", err)
-	}
-
-	var jsonBytes []byte
-	if outputJSON {
-		jsonBytes, err = builder.Serialize(state, eth2http.ContentTypeJSON)
-		if err != nil {
-			return nil, fmt.Errorf("serialize beacon state as json: %w", err)
+	if state.Version >= spec.DataVersionAltair {
+		count := len(state.Validators)
+		state.PreviousEpochParticipation = make([]altair.ParticipationFlags, count)
+		state.CurrentEpochParticipation = make([]altair.ParticipationFlags, count)
+		state.InactivityScores = make([]uint64, count)
+		if err := initializeDuties(state, preset); err != nil {
+			return nil, fmt.Errorf("initialize validator duties: %w", err)
 		}
 	}
-
-	// Keep the EL and CL artifacts tied to the same genesis block before writing output.
-	eth1Hash, validatorsRoot, err := genesisRoots(state)
-	if err != nil {
+	if err := initializeExecution(state, block, preset, codec); err != nil {
+		return nil, fmt.Errorf("initialize execution fields: %w", err)
+	}
+	if err := checkExecutionHash(state, block.Hash()); err != nil {
 		return nil, err
 	}
-
-	expected := elGenesis.ToBlock().Hash()
-	if !bytes.Equal(eth1Hash.Bytes(), expected.Bytes()) {
-		return nil, fmt.Errorf("consensus eth1_data.block_hash %s does not match execution genesis hash %s", eth1Hash, expected)
-	}
-
-	if state.Version == spec.DataVersionGloas && common.Hash(state.Gloas.LatestBlockHash) != expected {
-		return nil, fmt.Errorf("consensus latest_block_hash %s does not match execution genesis hash %s", common.Hash(state.Gloas.LatestBlockHash), expected)
-	}
-
-	stateValidators, err := state.Validators()
-	if err != nil {
-		return nil, err
-	}
-
-	return &GenesisResult{
-		State:                 state,
-		SSZ:                   sszBytes,
-		JSON:                  jsonBytes,
-		Validators:            len(stateValidators),
-		StateVersion:          state.Version.String(),
-		ETH1Hash:              eth1Hash,
-		GenesisValidatorsRoot: validatorsRoot,
-		GenesisForkVersion:    [4]byte(genesisVersion),
-	}, nil
+	return encodeState(state, codec, genesisVersion, cfg.OutputJSONEnabled())
 }
 
-// genesisRoots reads the execution block hash and validator registry root from the built state.
-func genesisRoots(state *spec.VersionedBeaconState) (common.Hash, common.Hash, error) {
-	switch state.Version {
-	case spec.DataVersionGloas:
-		return common.BytesToHash(state.Gloas.ETH1Data.BlockHash), common.Hash(state.Gloas.GenesisValidatorsRoot), nil
-	case spec.DataVersionFulu:
-		return common.BytesToHash(state.Fulu.ETH1Data.BlockHash), common.Hash(state.Fulu.GenesisValidatorsRoot), nil
-	case spec.DataVersionElectra:
-		return common.BytesToHash(state.Electra.ETH1Data.BlockHash), common.Hash(state.Electra.GenesisValidatorsRoot), nil
-	case spec.DataVersionDeneb:
-		return common.BytesToHash(state.Deneb.ETH1Data.BlockHash), common.Hash(state.Deneb.GenesisValidatorsRoot), nil
-	case spec.DataVersionCapella:
-		return common.BytesToHash(state.Capella.ETH1Data.BlockHash), common.Hash(state.Capella.GenesisValidatorsRoot), nil
-	case spec.DataVersionBellatrix:
-		return common.BytesToHash(state.Bellatrix.ETH1Data.BlockHash), common.Hash(state.Bellatrix.GenesisValidatorsRoot), nil
-	case spec.DataVersionAltair:
-		return common.BytesToHash(state.Altair.ETH1Data.BlockHash), common.Hash(state.Altair.GenesisValidatorsRoot), nil
-	case spec.DataVersionPhase0:
-		return common.BytesToHash(state.Phase0.ETH1Data.BlockHash), common.Hash(state.Phase0.GenesisValidatorsRoot), nil
-	default:
-		return common.Hash{}, common.Hash{}, fmt.Errorf("unsupported beacon state version %s", state.Version)
+// The manifest always identifies the network by its Phase0 version, even
+// when the initial state already includes later forks. Scheduled upgrades
+// leave the genesis state and its validator registry type unchanged.
+func newState(cfg *config.Config, preset presets.Values, hash common.Hash) (*all.BeaconState, phase0.Version, error) {
+	forks, err := config.ActiveForks(cfg.Consensus.Fork)
+	if err != nil {
+		return nil, phase0.Version{}, err
 	}
+	version, err := spec.DataVersionFromString(forks[len(forks)-1])
+	if err != nil || version > spec.DataVersionGloas {
+		return nil, phase0.Version{}, fmt.Errorf("unsupported beacon genesis fork %q", cfg.Consensus.Fork)
+	}
+	var genesisVersion phase0.Version
+	fork := new(phase0.Fork)
+	for i, name := range forks {
+		value := config.ForkVersion(cfg.Network.ChainID, name, cfg.Consensus.ForkVersions)
+		raw, err := config.DecodeHexBytes(value)
+		if err != nil || len(raw) != len(genesisVersion) {
+			return nil, phase0.Version{}, fmt.Errorf("invalid %s fork version %q", name, value)
+		}
+		if i == 0 {
+			genesisVersion = phase0.Version(raw)
+			fork.CurrentVersion = genesisVersion
+		}
+		fork.PreviousVersion, fork.CurrentVersion = fork.CurrentVersion, phase0.Version(raw)
+	}
+
+	mixes := make([]phase0.Root, preset["EPOCHS_PER_HISTORICAL_VECTOR"])
+	for i := range mixes {
+		mixes[i] = phase0.Root(hash)
+	}
+	history := preset["SLOTS_PER_HISTORICAL_ROOT"]
+	return &all.BeaconState{
+		Version:                     version,
+		GenesisTime:                 cfg.Network.GenesisTime,
+		Fork:                        fork,
+		ETH1Data:                    &phase0.ETH1Data{BlockHash: hash.Bytes()},
+		BlockRoots:                  make([]phase0.Root, history),
+		StateRoots:                  make([]phase0.Root, history),
+		RANDAOMixes:                 mixes,
+		Slashings:                   make([]phase0.Gwei, preset["EPOCHS_PER_SLASHINGS_VECTOR"]),
+		JustificationBits:           []byte{0},
+		PreviousJustifiedCheckpoint: new(phase0.Checkpoint),
+		CurrentJustifiedCheckpoint:  new(phase0.Checkpoint),
+		FinalizedCheckpoint:         new(phase0.Checkpoint),
+	}, genesisVersion, nil
+}
+
+func encodeState(state *all.BeaconState, codec *dynssz.DynSsz, genesisVersion phase0.Version, outputJSON bool) (*GenesisResult, error) {
+	// MarshalSSZ without a preset would silently use mainnet vector lengths.
+	ssz, err := state.MarshalSSZDyn(codec, nil)
+	if err != nil {
+		return nil, fmt.Errorf("encode %s beacon state as SSZ: %w", state.Version, err)
+	}
+	result := &GenesisResult{
+		State:                 state,
+		StateVersion:          state.Version.String(),
+		Validators:            len(state.Validators),
+		ETH1Hash:              common.BytesToHash(state.ETH1Data.BlockHash),
+		GenesisValidatorsRoot: common.Hash(state.GenesisValidatorsRoot),
+		GenesisForkVersion:    genesisVersion,
+		SSZ:                   ssz,
+	}
+	if outputJSON {
+		result.JSON, err = state.MarshalJSON()
+		if err != nil {
+			return nil, fmt.Errorf("encode %s beacon state as JSON: %w", state.Version, err)
+		}
+	}
+	return result, nil
 }

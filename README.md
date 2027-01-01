@@ -52,13 +52,14 @@ For YAML, use a quoted decimal string for each amount in `execution.prefund`.
 | --- | --- |
 | `network.chain_id` | Sets the execution chain ID and consensus deposit chain and network IDs. |
 | `network.genesis_time` | Sets the shared Unix genesis timestamp in seconds. Leave it at `0` to resolve it during generation. |
+| `execution.base_fee_per_gas` | Sets the genesis base fee in wei per gas. Use a quoted decimal integer in the uint256 range. |
 | `execution.contracts` | Selects bundled contract predeploys. Defaults to `[system]`. An explicit empty list disables all predeploys. |
 | `execution.alloc` | Sets custom genesis account state by address. Defaults to an empty mapping. |
 | `consensus.fork` | Selects the consensus fork active at genesis. Defaults to [`gloas`](#glamsterdam-at-genesis). |
 | `consensus.fork_epochs` | Maps each scheduled post-genesis consensus upgrade to its first active epoch. |
 | `consensus.blob_schedule` | Schedules [BPO1 and BPO2](#blob-parameter-only-forks) and overrides their blob parameters. Both are disabled by default. |
 | `consensus.preset_base` | Selects the consensus preset. The default is `mainnet`. Set `minimal` for clients configured for the minimal preset. |
-| `consensus.validator_count` | Sets the number of validators included in the beacon genesis state. |
+| `consensus.validator_count` | Sets the number of genesis validators. See [active validators for Gloas](#active-validators-for-gloas). |
 | `consensus.mnemonic` | Supplies a BIP-39 mnemonic for validator key derivation. Leave it empty to generate a new one. |
 | `consensus.output_json` | Controls whether generation also writes `consensus/genesis.json`. Defaults to `true`. |
 
@@ -172,6 +173,18 @@ To keep the previous Fulu/Osaka default, pass `--fork fulu` or set
 `consensus.fork` to `fulu`. Existing templates that specify Fulu still work.
 Add this setting to older configurations that relied on the previous default
 to schedule Gloas or a blob parameter change after genesis.
+
+### Active validators for Gloas
+
+Keep at least **8 active validators on `minimal`** or **32 on `mainnet`**
+while Gloas is active. Each slot needs candidates for its payload timeliness
+committee (PTC). The default of 64 validators covers both presets. For a
+scheduled upgrade, ensure enough validators are active by the fork epoch.
+
+`ethgen` still generates artifacts for smaller sets. With too few validators,
+Lighthouse v9.0.0 can produce blocks from a Gloas genesis and then stop at
+the first epoch boundary with `InvalidIndicesCount`. A network starting on
+Fulu can stop at the Gloas upgrade itself.
 
 ### Fork upgrades
 
@@ -295,6 +308,10 @@ Use `all` and `none` individually. See the
 | `manifest.json` | Check the chain ID, resolved genesis time, execution genesis block hash, `genesis_validators_root`, `genesis_fork_version`, beacon state version, validator counts, and SHA-256 digests of generated files. |
 
 Keep `validators/` and any `genesis.yaml` containing a mnemonic private.
+
+`ethgen` [builds beacon genesis locally](internal/consensus/README.md) from
+the execution genesis, resolved config and validator public keys. The binary
+embeds the mainnet and minimal presets. Generation requires no running node.
 
 ## Verify and develop
 

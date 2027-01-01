@@ -78,10 +78,11 @@ that can use the remaining data.
   time, validators root and genesis fork version.
 - Compare both `/eth/v1/config/spec` responses against the same expectations
   and each other. Include every constant that differs between the two
-  [module-pinned presets](../../go.mod) in `eth-beacon-genesis`, including
-  `SLOTS_PER_EPOCH` and `SYNC_COMMITTEE_SIZE`. Accept quoted and bare
-  decimal integers without rounding, and ignore hex case while preserving
-  byte width.
+  [embedded consensus presets](../consensus/presets), including
+  `SLOTS_PER_EPOCH` and `SYNC_COMMITTEE_SIZE`. Check the client API limits
+  `MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE` and `MAX_ATTESTER_SLASHING_SIZE`
+  separately. Accept quoted and bare decimal integers without rounding,
+  and ignore hex case while preserving byte width.
 
 | Gloas parameter | minimal | mainnet |
 | --- | ---: | ---: |

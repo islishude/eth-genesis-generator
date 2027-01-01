@@ -17,13 +17,12 @@ import (
 	"github.com/ethereum/go-ethereum/consensus/misc/eip4844"
 	"github.com/ethereum/go-ethereum/core"
 	"github.com/ethereum/go-ethereum/params"
-	"github.com/ethpandaops/eth-beacon-genesis/beaconconfig"
-	"github.com/ethpandaops/eth-beacon-genesis/beaconutils"
 	"github.com/ethpandaops/go-eth2-client/spec/fulu"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"go.yaml.in/yaml/v4"
 
 	appconfig "github.com/islishude/eth-genesis-generator/internal/config"
+	"github.com/islishude/eth-genesis-generator/internal/consensus/presets"
 )
 
 func TestGenerateArtifacts(t *testing.T) {
@@ -72,8 +71,18 @@ func TestGenerateArtifacts(t *testing.T) {
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if decoded.ArtifactHashes["consensus/genesis.ssz"] == "" {
-		t.Fatal("missing genesis.ssz artifact hash")
+	// Compare the complete files from 60510e7, including JSON whitespace.
+	for path, want := range map[string]string{
+		"consensus/genesis.ssz":  "6b4a382c933b4f23ff1c7174409df4469f55fac90eae82c0033c0ed0cd2db7d8",
+		"consensus/genesis.json": "fe90341c3172ec9121f30a1537c67e1df428f40d2c26b97281df9acebb287dcf",
+	} {
+		payload, err := os.ReadFile(filepath.Join(outDir, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fmt.Sprintf("%x", sha256.Sum256(payload)); got != want || decoded.ArtifactHashes[path] != got {
+			t.Fatalf("%s SHA-256 = %s, manifest = %s, want %s", path, got, decoded.ArtifactHashes[path], want)
+		}
 	}
 	if decoded.ValidatorKeystoreCount != 1 {
 		t.Fatalf("validator keystore count = %d", decoded.ValidatorKeystoreCount)
@@ -113,8 +122,7 @@ func checkBlobLimits(t *testing.T, chain *params.ChainConfig, timestamp uint64, 
 
 func checkBeaconConfig(t *testing.T, dir, preset string, wantSchedule ...map[string]uint64) {
 	t.Helper()
-	// Read the file directly. The genesis loader skips sequences and can
-	// supply preset defaults for missing scalar values.
+	// Read the emitted YAML directly, without applying client defaults.
 	data, err := os.ReadFile(filepath.Join(dir, "consensus/config.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -149,6 +157,14 @@ func checkBeaconConfig(t *testing.T, dir, preset string, wantSchedule ...map[str
 }
 
 func TestGenesisSSZWithCustomTiming(t *testing.T) {
+	// Reference files from 60510e7 also cover the empty PTC slots of a
+	// single-validator network and the scheduled upgrade's Fulu registry.
+	wantSSZ := map[string]string{
+		"fulu/mainnet":  "11d9f8f7598097c10530d6dc879257e0843557e64432da814b777225d4801abb",
+		"fulu/minimal":  "99d806213d2d0b88221a3c6f3a56f402fe8850ed75cbb56175041d66633054be",
+		"gloas/mainnet": "fdc0e6e5c01f73a255ce6ee92768d215f5e2bc89e412f8116df41caee61ebd3e",
+		"gloas/minimal": "a70f15167c5a230de2767555c38ed5a6448bf940bfe4e7512e34bd2f132ce3e7",
+	}
 	for _, fork := range []string{"fulu", "gloas"} {
 		for _, preset := range []string{"mainnet", "minimal"} {
 			t.Run(fork+"/"+preset, func(t *testing.T) {
@@ -192,23 +208,41 @@ func TestGenesisSSZWithCustomTiming(t *testing.T) {
 				if manifest.StateVersion != fork || manifest.ValidatorCount != 1 {
 					t.Fatalf("manifest state version %s, validators %d", manifest.StateVersion, manifest.ValidatorCount)
 				}
-				spec, err := beaconconfig.LoadConfig(filepath.Join(dir, "consensus/config.yaml"))
+				raw, err := os.ReadFile(filepath.Join(dir, "consensus/config.yaml"))
 				if err != nil {
+					t.Fatal(err)
+				}
+				var cl struct {
+					Preset     string  `yaml:"PRESET_BASE"`
+					Window     uint64  `yaml:"MIN_EPOCHS_FOR_BLOCK_REQUESTS"`
+					Seconds    uint64  `yaml:"SECONDS_PER_SLOT"`
+					SlotMS     uint64  `yaml:"SLOT_DURATION_MS"`
+					Follow     *uint64 `yaml:"ETH1_FOLLOW_DISTANCE"`
+					GloasEpoch *uint64 `yaml:"GLOAS_FORK_EPOCH"`
+				}
+				if err := yaml.Unmarshal(raw, &cl); err != nil {
 					t.Fatal(err)
 				}
 				window := uint64(33280)
 				if preset == "minimal" {
 					window = 528
 				}
-				for key, want := range map[string]uint64{"MIN_EPOCHS_FOR_BLOCK_REQUESTS": window, "SECONDS_PER_SLOT": 4, "SLOT_DURATION_MS": 4000, "ETH1_FOLLOW_DISTANCE": 0} {
-					got, ok := spec.GetUint(key)
-					if !ok || got != want {
-						t.Fatalf("Beacon config %s = %d (present %t), want %d", key, got, ok, want)
-					}
+				if cl.Preset != preset || cl.Window != window || cl.Seconds != 4 || cl.SlotMS != 4000 || cl.Follow == nil || *cl.Follow != 0 {
+					t.Fatalf("unexpected beacon config %+v", cl)
+				}
+				values, err := presets.Load(cl.Preset)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if cl.GloasEpoch == nil || *cl.GloasEpoch != cfg.Consensus.ForkEpochs["gloas"] {
+					t.Fatal("wrong or missing Gloas activation epoch")
 				}
 				data, err := os.ReadFile(filepath.Join(dir, "consensus/genesis.ssz"))
 				if err != nil {
 					t.Fatal(err)
+				}
+				if got, want := fmt.Sprintf("%x", sha256.Sum256(data)), wantSSZ[fork+"/"+preset]; got != want {
+					t.Fatalf("genesis.ssz SHA-256 = %s, want %s", got, want)
 				}
 				el := readExecutionGenesis(t, dir)
 				block := el.ToBlock()
@@ -221,18 +255,12 @@ func TestGenesisSSZWithCustomTiming(t *testing.T) {
 						map[string]uint64{"EPOCH": 2, "MAX_BLOBS_PER_BLOCK": 15},
 						map[string]uint64{"EPOCH": 4, "MAX_BLOBS_PER_BLOCK": 21},
 					)
-					epoch, ok := spec.GetUint("GLOAS_FORK_EPOCH")
-					if !ok || epoch != 4 {
-						t.Fatalf("Gloas activation epoch = %d", epoch)
-					}
-					epochSeconds := uint64(32 * 4)
-					if preset == "minimal" {
-						epochSeconds = 8 * 4
-					}
+					// Check the EL schedule against the Beacon preset and emitted slot duration.
+					epochSeconds := values["SLOTS_PER_EPOCH"] * cl.Seconds
 					first := cfg.Network.GenesisTime + 2*epochSeconds
 					checkBlobLimits(t, el.Config, first-1, *params.DefaultPragueBlobConfig)
 					checkBlobLimits(t, el.Config, first, *params.DefaultBPO1BlobConfig)
-					boundary := cfg.Network.GenesisTime + 4*epochSeconds
+					boundary := cfg.Network.GenesisTime + *cl.GloasEpoch*epochSeconds
 					if el.Config.IsAmsterdam(big.NewInt(1), boundary-1) || !el.Config.IsAmsterdam(big.NewInt(1), boundary) {
 						t.Fatalf("Amsterdam activation differs from %d", boundary)
 					}
@@ -242,13 +270,13 @@ func TestGenesisSSZWithCustomTiming(t *testing.T) {
 						t.Fatal("expected an Osaka execution genesis")
 					}
 					var state fulu.BeaconState
-					if err := beaconutils.GetDynSSZ(spec).UnmarshalSSZ(&state, data); err != nil {
+					if err := values.Codec().UnmarshalSSZ(&state, data); err != nil {
 						t.Fatal(err)
 					}
 					if manifest.GenesisValidatorsRoot != common.Hash(state.GenesisValidatorsRoot).Hex() || state.Fork.CurrentVersion != [4]byte{6, 1, 2, 3} {
 						t.Fatal("Fulu genesis identity mismatch")
 					}
-					if common.BytesToHash(state.ETH1Data.BlockHash) != hash {
+					if state.GenesisTime != block.Time() || common.BytesToHash(state.ETH1Data.BlockHash) != hash || common.Hash(state.LatestExecutionPayloadHeader.BlockHash) != hash {
 						t.Fatalf("Fulu SSZ block hash differs from execution hash %s", hash)
 					}
 					return
@@ -256,7 +284,7 @@ func TestGenesisSSZWithCustomTiming(t *testing.T) {
 				checkBeaconConfig(t, dir, preset, map[string]uint64{"EPOCH": 0, "MAX_BLOBS_PER_BLOCK": 21})
 				checkBlobLimits(t, el.Config, el.Timestamp, *params.DefaultBPO2BlobConfig)
 				var state gloas.BeaconState
-				if err := beaconutils.GetDynSSZ(spec).UnmarshalSSZ(&state, data); err != nil {
+				if err := values.Codec().UnmarshalSSZ(&state, data); err != nil {
 					t.Fatal(err)
 				}
 				if manifest.GenesisValidatorsRoot != common.Hash(state.GenesisValidatorsRoot).Hex() {
@@ -265,7 +293,7 @@ func TestGenesisSSZWithCustomTiming(t *testing.T) {
 				if state.Fork.CurrentVersion != [4]byte{7, 1, 2, 3} || state.Fork.Epoch != 0 || len(state.Validators) != 1 {
 					t.Fatalf("SSZ fork %v, validators %d", state.Fork, len(state.Validators))
 				}
-				if common.BytesToHash(state.ETH1Data.BlockHash) != hash || common.Hash(state.LatestBlockHash) != hash {
+				if state.GenesisTime != block.Time() || common.BytesToHash(state.ETH1Data.BlockHash) != hash || common.Hash(state.LatestBlockHash) != hash || common.Hash(state.LatestExecutionPayloadBid.ParentBlockHash) != hash {
 					t.Fatalf("SSZ execution hashes differ from manifest hash %s", hash)
 				}
 			})

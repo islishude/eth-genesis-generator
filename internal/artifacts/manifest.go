@@ -24,7 +24,7 @@ type Manifest struct {
 	GenesisValidatorsRoot string `json:"genesis_validators_root"`
 	// GenesisForkVersion is the phase0 network version served by the Beacon genesis API.
 	GenesisForkVersion string `json:"genesis_fork_version"`
-	// StateVersion is the beacon state version reported by eth-beacon-genesis.
+	// StateVersion names the fork used to encode the beacon state.
 	StateVersion string `json:"state_version"`
 	// ValidatorCount is the number of validators in consensus/genesis.ssz.
 	ValidatorCount uint64 `json:"validator_count"`

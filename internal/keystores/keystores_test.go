@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -26,6 +27,7 @@ func TestGenerateKeystoresFromMnemonics(t *testing.T) {
 	if err := os.WriteFile(mnemonicsPath, []byte(`- mnemonic: "`+mnemonic+`"
   start: 2
   count: 2
+  wd_prefix: "0x00"
 `), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -39,6 +41,9 @@ func TestGenerateKeystoresFromMnemonics(t *testing.T) {
 	}
 	if len(result.KeystorePaths) != 2 {
 		t.Fatalf("keystore count = %d", len(result.KeystorePaths))
+	}
+	if len(result.PublicKeys) != len(result.KeystorePaths) {
+		t.Fatalf("public key count = %d", len(result.PublicKeys))
 	}
 
 	passwordBytes, err := os.ReadFile(filepath.Join(outDir, filepath.FromSlash(result.PasswordPath)))
@@ -79,6 +84,20 @@ func TestGenerateKeystoresFromMnemonics(t *testing.T) {
 	}
 	if keystore.Pubkey != hex.EncodeToString(expectedKey.pubkey) {
 		t.Fatalf("pubkey = %s", keystore.Pubkey)
+	}
+	for i, keys := range result.PublicKeys {
+		index := uint64(i + 2)
+		signing, err := deriveValidatorKey(seed, ValidatorKeyPath(index))
+		if err != nil {
+			t.Fatal(err)
+		}
+		withdrawal, err := deriveValidatorKey(seed, fmt.Sprintf("m/12381/3600/%d/0", index))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(keys.Signing[:], signing.pubkey) || !bytes.Equal(keys.Withdrawal[:], withdrawal.pubkey) {
+			t.Fatalf("public keys at position %d do not match validator %d", i, index)
+		}
 	}
 
 	assertDefaultPBKDF2Crypto(t, keystore.Crypto)

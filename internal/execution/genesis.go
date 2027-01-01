@@ -17,7 +17,7 @@ import (
 
 // BuildGenesis constructs a geth core.Genesis with execution forks aligned to the consensus schedule.
 func BuildGenesis(cfg *appconfig.Config) (*core.Genesis, error) {
-	baseFee, err := appconfig.ParseBigInt(cfg.Execution.BaseFeePerGas)
+	baseFee, err := cfg.Execution.ParseBaseFee()
 	if err != nil {
 		return nil, err
 	}

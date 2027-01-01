@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"maps"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
@@ -151,6 +152,31 @@ func TestAllMatchesTwoStepGenesis(t *testing.T) {
 	}
 	if !bytes.Equal(readSSZ(one), readSSZ(two)) {
 		t.Fatal("consensus genesis differs")
+	}
+}
+
+func TestRejectBaseFeeOverflowBeforeWriting(t *testing.T) {
+	overflow := new(big.Int).Lsh(big.NewInt(1), 256).String()
+	path := filepath.Join(t.TempDir(), "genesis.yaml")
+	input := "execution:\n  base_fee_per_gas: '" + overflow + "'\n"
+	if err := os.WriteFile(path, []byte(input), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"init", "--base-fee-per-gas", overflow},
+		{"all", "--fork", "fulu", "--base-fee-per-gas", overflow},
+		{"generate", "--config", path},
+	} {
+		t.Run(args[0], func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "out")
+			code, _, stderr := runCLI(append(args, "--out", out)...)
+			if code == 0 || !strings.Contains(stderr, "execution.base_fee_per_gas exceeds uint256") {
+				t.Errorf("exit = %d, stderr = %q", code, stderr)
+			}
+			if _, err := os.Stat(out); !os.IsNotExist(err) {
+				t.Fatalf("expected no output directory, stat returned %v", err)
+			}
+		})
 	}
 }
 

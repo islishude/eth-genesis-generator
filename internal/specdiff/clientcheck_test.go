@@ -11,9 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	beaconpresets "github.com/ethpandaops/eth-beacon-genesis/beaconconfig/presets"
-
 	"github.com/islishude/eth-genesis-generator/internal/artifacts"
+	beaconpresets "github.com/islishude/eth-genesis-generator/internal/consensus/presets"
 )
 
 const (
@@ -128,11 +127,11 @@ func clientExpectations(preset string) (fields, fields, error) {
 	}
 
 	// Check every constant that differs between the two compiled SSZ presets.
-	mainnet, err := readConfig(beaconpresets.PresetsFS, "mainnet.yaml")
+	mainnet, err := clientPreset("mainnet")
 	if err != nil {
 		return nil, nil, err
 	}
-	minimal, err := readConfig(beaconpresets.PresetsFS, "minimal.yaml")
+	minimal, err := clientPreset("minimal")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -151,6 +150,27 @@ func clientExpectations(preset string) (fields, fields, error) {
 		extra[key] = v
 	}
 	return config, extra, nil
+}
+
+func clientPreset(name string) (fields, error) {
+	values, err := beaconpresets.Load(name)
+	if err != nil {
+		return nil, err
+	}
+	// The clients also expose these two Gloas networking limits. Keep
+	// checking them independently of the genesis state dimensions.
+	if name == "minimal" {
+		values["MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE"] = 1462
+		values["MAX_ATTESTER_SLASHING_SIZE"] = 131536
+	} else {
+		values["MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE"] = 16829
+		values["MAX_ATTESTER_SLASHING_SIZE"] = 2097616
+	}
+	out := make(fields, len(values))
+	for key, value := range values {
+		out[key] = strconv.FormatUint(value, 10)
+	}
+	return out, nil
 }
 
 func readNode(input fs.FS, client string) (node, error) {

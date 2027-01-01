@@ -57,6 +57,29 @@ func TestBuildGenesisActivatesAmsterdamByDefault(t *testing.T) {
 	}
 }
 
+func TestBuildGenesisBaseFeeLimit(t *testing.T) {
+	limit := new(big.Int).Lsh(big.NewInt(1), 256)
+	maxFee := new(big.Int).Sub(limit, big.NewInt(1))
+	cfg := appconfig.DefaultInitConfig()
+	cfg.Network.GenesisTime = 1_700_000_100
+	cfg.Execution.BaseFeePerGas = maxFee.String()
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	genesis, err := BuildGenesis(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if genesis.BaseFee.Cmp(maxFee) != 0 {
+		t.Fatalf("base fee = %v, want %v", genesis.BaseFee, maxFee)
+	}
+
+	cfg.Execution.BaseFeePerGas = limit.String()
+	if _, err := BuildGenesis(cfg); err == nil || !strings.Contains(err.Error(), "execution.base_fee_per_gas") {
+		t.Fatalf("expected base fee overflow, got %v", err)
+	}
+}
+
 func TestBuildGenesisAddsSystemContracts(t *testing.T) {
 	var cfg appconfig.Config
 	cfg.ApplyDefaults(time.Unix(1_700_000_000, 0))

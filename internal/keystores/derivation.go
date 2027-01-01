@@ -15,6 +15,19 @@ type validatorKey struct {
 	pubkey []byte
 }
 
+func withdrawalKeyPath(index uint64) string {
+	return fmt.Sprintf("m/12381/3600/%d/0", index)
+}
+
+func withdrawalPublicKey(seed []byte, index uint64) ([48]byte, error) {
+	key, err := deriveSecretKeyFromSeedAndPath(seed, withdrawalKeyPath(index))
+	if err != nil {
+		return [48]byte{}, err
+	}
+	defer key.Zeroize()
+	return [48]byte(new(blst.P1Affine).From(key).Compress()), nil
+}
+
 func deriveValidatorKey(seed []byte, path string) (*validatorKey, error) {
 	secretKey, err := deriveSecretKeyFromSeedAndPath(seed, path)
 	if err != nil {

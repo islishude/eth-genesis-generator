@@ -30,7 +30,7 @@ const (
 	// DefaultFork is the consensus fork activated at genesis.
 	DefaultFork = "gloas"
 
-	// DefaultPresetBase selects the eth-beacon-genesis preset family.
+	// DefaultPresetBase selects the consensus preset.
 	DefaultPresetBase = "mainnet"
 
 	// DefaultValidatorCount is the number of pre-filled validators.
@@ -87,7 +87,7 @@ type ExecutionConfig struct {
 	GasLimit uint64 `yaml:"gas_limit"`
 	// ExtraData is 0x-prefixed hex capped at the execution-layer 32-byte limit.
 	ExtraData string `yaml:"extra_data"`
-	// BaseFeePerGas is a non-negative decimal integer string.
+	// BaseFeePerGas is a decimal uint256 amount in wei per gas.
 	BaseFeePerGas string `yaml:"base_fee_per_gas"`
 	// Contracts selects optional bundled execution contract predeploy profiles.
 	Contracts []string `yaml:"contracts,omitempty"`
@@ -105,7 +105,7 @@ type ConsensusConfig struct {
 	ForkEpochs ForkEpochs `yaml:"fork_epochs,omitempty"`
 	// BlobSchedule schedules optional blob parameter changes independently of fork versions.
 	BlobSchedule BlobSchedule `yaml:"blob_schedule,omitempty"`
-	// PresetBase selects the consensus preset consumed by eth-beacon-genesis.
+	// PresetBase selects the consensus constants and SSZ dimensions.
 	PresetBase string `yaml:"preset_base"`
 	// Params overrides consensus time parameters by their Beacon config names.
 	Params ConsensusParams `yaml:"params,omitempty"`
@@ -231,8 +231,8 @@ func (c *Config) Validate() error {
 	if len(extra) > 32 {
 		return fmt.Errorf("execution.extra_data is %d bytes, max is 32", len(extra))
 	}
-	if _, err := ParseBigInt(c.Execution.BaseFeePerGas); err != nil {
-		return fmt.Errorf("execution.base_fee_per_gas: %w", err)
+	if _, err := c.Execution.ParseBaseFee(); err != nil {
+		return err
 	}
 	contracts, err := NormalizeExecutionContractProfiles(c.Execution.Contracts)
 	if err != nil {
@@ -287,6 +287,18 @@ func (c *Config) Validate() error {
 // OutputJSONEnabled returns true unless consensus.output_json is explicitly false.
 func (c *Config) OutputJSONEnabled() bool {
 	return c.Consensus.OutputJSON == nil || *c.Consensus.OutputJSON
+}
+
+// ParseBaseFee enforces the execution genesis uint256 limit on every fork.
+func (e *ExecutionConfig) ParseBaseFee() (*big.Int, error) {
+	fee, err := ParseBigInt(e.BaseFeePerGas)
+	if err != nil {
+		return nil, fmt.Errorf("execution.base_fee_per_gas: %w", err)
+	}
+	if fee.BitLen() > 256 {
+		return nil, fmt.Errorf("execution.base_fee_per_gas exceeds uint256")
+	}
+	return fee, nil
 }
 
 // PrefundAccount resolves a prefund entry and rejects overlap with a custom account.
