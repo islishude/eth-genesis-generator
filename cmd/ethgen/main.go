@@ -178,7 +178,7 @@ func configFlags(outUsage string) []cli.Flag {
 		},
 		&cli.StringFlag{
 			Name:  "base-fee-per-gas",
-			Usage: "execution genesis base fee per gas as a decimal string",
+			Usage: "execution genesis base fee in wei per gas (decimal uint256)",
 			Value: appconfig.DefaultBaseFeePerGas,
 		},
 		&cli.StringFlag{

@@ -52,6 +52,7 @@ For YAML, use a quoted decimal string for each amount in `execution.prefund`.
 | --- | --- |
 | `network.chain_id` | Sets the execution chain ID and consensus deposit chain and network IDs. |
 | `network.genesis_time` | Sets the shared Unix genesis timestamp in seconds. Leave it at `0` to resolve it during generation. |
+| `execution.base_fee_per_gas` | Sets the genesis base fee in wei per gas. Use a quoted decimal integer in the uint256 range. |
 | `execution.contracts` | Selects bundled contract predeploys. Defaults to `[system]`. An explicit empty list disables all predeploys. |
 | `execution.alloc` | Sets custom genesis account state by address. Defaults to an empty mapping. |
 | `consensus.fork` | Selects the consensus fork active at genesis. Defaults to [`gloas`](#glamsterdam-at-genesis). |
