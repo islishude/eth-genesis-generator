@@ -26,7 +26,9 @@ encoder uses the same fork's types in `go-eth2-client`.
   threshold, including on Electra and later. Repeated members contribute
   to the aggregate public key. Fulu adds proposer lookahead. For Gloas,
   slots with no candidates retain zero indices in the payload timeliness
-  committee window.
+  committee window. These small-network fixtures check byte compatibility
+  only. For a running devnet, see
+  [active validators for Gloas](../../README.md#active-validators-for-gloas).
 - [Execution fields](execution.go) bind the state to block zero through
   `eth1_data.block_hash`. Bellatrix through Fulu include the execution
   payload header. Gloas sets both `latest_block_hash` and the initial bid's
