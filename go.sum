@@ -98,8 +98,8 @@ github.com/ethereum/go-ethereum v1.17.12 h1:qLnMdxy6Dp8IghNo8l+oF4wuA5nIIXB6w7BW
 github.com/ethereum/go-ethereum v1.17.12/go.mod h1:Hm0MyHwo0m+u7lb9cwZcbskRWBONKgFjG98TGTfMv1w=
 github.com/ethereum/hid v1.0.1-0.20260421154323-c2ab8d9bf68a h1:eIFUceK3U/z9UV0D/kAI6cxA27eH7MPqt2ks7fbzj/k=
 github.com/ethereum/hid v1.0.1-0.20260421154323-c2ab8d9bf68a/go.mod h1:nABYy4hsKZpuN0mu0uybdjrIOuGb1eE7b1lci/ezUAo=
-github.com/ethpandaops/eth-beacon-genesis v0.0.10 h1:hgWH0OJtl/9HphPhjg7EgENXX4TiKginedx2grpKZ0k=
-github.com/ethpandaops/eth-beacon-genesis v0.0.10/go.mod h1:v1R9wIqDt8/Z18tGagIr1otlIcSLJiZ8q/B3dPCNHAo=
+github.com/ethpandaops/eth-beacon-genesis v0.0.11 h1:jX0+NE5df6bSXa8okyoA/rsU+N8CxO8toSYGKwtkVH0=
+github.com/ethpandaops/eth-beacon-genesis v0.0.11/go.mod h1:aoexgItpS1tjCP31X/PbvwJzIVqDreqlECiKXnln/Uw=
 github.com/ethpandaops/go-eth2-client v0.1.15 h1:OfYnAhla7qlX0V/SrmX1uL1DrpqWIGWgy2WGHb2EqQU=
 github.com/ethpandaops/go-eth2-client v0.1.15/go.mod h1:dySpjP7mJmCPROZDh9YG3weyFioPBBjFtSxfLRa5A9M=
 github.com/ferranbt/fastssz v1.0.0 h1:9EXXYsracSqQRBQiHeaVsG/KQeYblPf40hsQPb9Dzk8=
@@ -177,8 +177,8 @@ github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 h1:/Tnpcb2E0Pz/tN9s3bfEY2Q8ePC
 github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0/go.mod h1:zOBXOsUaBSjKgmH4OGzV1esUpR3oUSCPYVd2cUBjKYY=
 github.com/hashicorp/go-bexpr v0.1.10 h1:9kuI5PFotCboP3dkDYFr/wi0gg0QVbSNz5oFRpxn4uE=
 github.com/hashicorp/go-bexpr v0.1.10/go.mod h1:oxlubA2vC/gFVfX1A6JGp7ls7uCDlfJn732ehYYg+g0=
-github.com/herumi/bls-eth-go-binary v1.37.0 h1:EaLF+MWndrF3Vbd9VkbG0T9tad3wBbGwh+6kCYcY5QA=
-github.com/herumi/bls-eth-go-binary v1.37.0/go.mod h1:luAnRm3OsMQeokhGzpYmc0ZKwawY7o87PUEP11Z7r7U=
+github.com/herumi/bls-eth-go-binary v1.38.0 h1:+rFV8/2Oq03fP/1D2HSozpml4496uborj+BxB1fP6kE=
+github.com/herumi/bls-eth-go-binary v1.38.0/go.mod h1:6wU8XlYOoGnGLLgTzfjAPyaquqi9UlD+D1DVuGuVbUg=
 github.com/holiman/billy v0.0.0-20250707135307-f2f9b9aae7db h1:IZUYC/xb3giYwBLMnr8d0TGTzPKFGNTCGgGLoyeX330=
 github.com/holiman/billy v0.0.0-20250707135307-f2f9b9aae7db/go.mod h1:xTEYN9KCHxuYHs+NmrmzFcnvHMzLLNiGFafCb1n3Mfg=
 github.com/holiman/bloomfilter/v2 v2.0.3 h1:73e0e/V0tCydx14a0SCYS/EWCxgwLZ18CZcZKVu0fao=

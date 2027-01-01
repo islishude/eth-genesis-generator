@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/ethereum/go-ethereum v1.17.12
-	github.com/ethpandaops/eth-beacon-genesis v0.0.10
+	github.com/ethpandaops/eth-beacon-genesis v0.0.11
 	github.com/ethpandaops/go-eth2-client v0.1.15
 	github.com/supranational/blst v0.3.17
 	github.com/tyler-smith/go-bip39 v1.1.0
@@ -75,7 +75,7 @@ require (
 	github.com/graph-gophers/graphql-go v1.3.0 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 // indirect
 	github.com/hashicorp/go-bexpr v0.1.10 // indirect
-	github.com/herumi/bls-eth-go-binary v1.37.0 // indirect
+	github.com/herumi/bls-eth-go-binary v1.38.0 // indirect
 	github.com/holiman/billy v0.0.0-20250707135307-f2f9b9aae7db // indirect
 	github.com/holiman/bloomfilter/v2 v2.0.3 // indirect
 	github.com/holiman/uint256 v1.3.2 // indirect
