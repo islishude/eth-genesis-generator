@@ -21,7 +21,8 @@ Keep command wiring in `cmd/ethgen`, defaults and validation in
 ## Genesis and validator invariants
 
 - Build execution genesis with go-ethereum types in `internal/execution` and
-  beacon state and SSZ with `eth-beacon-genesis` in `internal/consensus`.
+  beacon state with `go-eth2-client` and preset-aware `dynamic-ssz` in
+  `internal/consensus`. Check both SSZ and JSON against the reference digests.
 - Default to Gloas/Amsterdam for both CLI templates and YAML with no
   `consensus.fork`. Require an explicit `--fork fulu` or `fork: fulu` for
   Fulu/Osaka genesis. With `--fork fulu --fork-epoch gloas=4`, activate

@@ -19,7 +19,7 @@ type chainSpecValues struct {
 	MaxPerEpochActivationChurnLimitGloas uint64
 }
 
-// RenderConfig renders the consensus config.yaml consumed by eth-beacon-genesis and clients.
+// RenderConfig renders the consensus config.yaml consumed by beacon clients.
 func RenderConfig(cfg *appconfig.Config) (string, error) {
 	schedule, err := cfg.ResolveForkSchedule()
 	if err != nil {
@@ -183,7 +183,7 @@ func chainSpecForPreset(presetBase string) chainSpecValues {
 	}
 }
 
-// RenderMnemonics renders validator input for eth-beacon-genesis.
+// RenderMnemonics renders the private validator key generation inputs.
 func RenderMnemonics(cfg *appconfig.Config, mnemonic string) string {
 	return fmt.Sprintf(`- mnemonic: %q
   start: 0

@@ -296,6 +296,10 @@ Use `all` and `none` individually. See the
 
 Keep `validators/` and any `genesis.yaml` containing a mnemonic private.
 
+`ethgen` [builds beacon genesis locally](internal/consensus/README.md) from
+the execution genesis, resolved config and validator public keys. The binary
+embeds the mainnet and minimal presets. Generation requires no running node.
+
 ## Verify and develop
 
 From the repository root, import the execution genesis into a temporary

@@ -9,8 +9,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	beaconpresets "github.com/ethpandaops/eth-beacon-genesis/beaconconfig/presets"
-
 	"github.com/islishude/eth-genesis-generator/internal/config"
 	"github.com/islishude/eth-genesis-generator/internal/consensus"
 )
@@ -37,7 +35,7 @@ func clientFixture(t *testing.T, preset string) fstest.MapFS {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ssz, err := readConfig(beaconpresets.PresetsFS, preset+".yaml")
+	ssz, err := clientPreset(preset)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,9 +85,10 @@ func clientFixture(t *testing.T, preset string) fstest.MapFS {
 func TestClientExpectations(t *testing.T) {
 	for _, tc := range []struct {
 		preset, slots, churn, consolidation, activation string
+		aggregateSize, slashingSize                     string
 	}{
-		{"minimal", "8", "16", "32", "128000000000"},
-		{"mainnet", "32", "32768", "65536", "256000000000"},
+		{"minimal", "8", "16", "32", "128000000000", "1462", "131536"},
+		{"mainnet", "32", "32768", "65536", "256000000000", "16829", "2097616"},
 	} {
 		t.Run(tc.preset, func(t *testing.T) {
 			files := clientFixture(t, tc.preset)
@@ -101,6 +100,9 @@ func TestClientExpectations(t *testing.T) {
 			if s["SLOTS_PER_EPOCH"] != tc.slots || s["CHURN_LIMIT_QUOTIENT_GLOAS"] != tc.churn ||
 				s["CONSOLIDATION_CHURN_LIMIT_QUOTIENT"] != tc.consolidation || s["MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS"] != tc.activation {
 				t.Error("unexpected preset constants or Gloas limits")
+			}
+			if s["MAX_SIGNED_AGGREGATE_AND_PROOF_SIZE"] != tc.aggregateSize || s["MAX_ATTESTER_SLASHING_SIZE"] != tc.slashingSize {
+				t.Error("unexpected client networking limits")
 			}
 			for client, spec := range map[string]fields{"Prysm": r.prysm.spec, "Lighthouse": r.lighthouse.spec} {
 				want := maps.Clone(spec)

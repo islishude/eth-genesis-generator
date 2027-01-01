@@ -24,9 +24,10 @@ const (
 )
 
 type mnemonicSource struct {
-	Mnemonic string `yaml:"mnemonic"`
-	Start    uint64 `yaml:"start"`
-	Count    uint64 `yaml:"count"`
+	Mnemonic         string `yaml:"mnemonic"`
+	Start            uint64 `yaml:"start"`
+	Count            uint64 `yaml:"count"`
+	WithdrawalPrefix string `yaml:"wd_prefix"`
 }
 
 type eip2335Keystore struct {
@@ -38,10 +39,18 @@ type eip2335Keystore struct {
 	Version     int           `json:"version"`
 }
 
-// Result summarizes generated keystore artifact paths relative to the output root.
+// PublicKeys contains only the public material needed to initialize one
+// validator. Withdrawal is populated for BLS withdrawal credentials (0x00).
+type PublicKeys struct {
+	Signing    [48]byte
+	Withdrawal [48]byte
+}
+
+// Result lists keystores and their public keys in validator index order.
 type Result struct {
 	KeystorePaths []string
 	PasswordPath  string
+	PublicKeys    []PublicKeys
 }
 
 // GeneratePassword returns a 32-byte random password encoded as hex ASCII.
@@ -92,8 +101,16 @@ func Generate(mnemonicsPath string, outDir string, password string) (*Result, er
 			}
 
 			crypto, err := encryptSecret(signingKey.secret, password)
+			clear(signingKey.secret)
 			if err != nil {
 				return nil, fmt.Errorf("encrypt validator key %d: %w", validatorIndex, err)
+			}
+			keys := PublicKeys{Signing: [48]byte(signingKey.pubkey)}
+			if source.WithdrawalPrefix == "0x00" {
+				keys.Withdrawal, err = withdrawalPublicKey(seed, validatorIndex)
+				if err != nil {
+					return nil, fmt.Errorf("derive withdrawal key %d: %w", validatorIndex, err)
+				}
 			}
 			keystore := eip2335Keystore{
 				Crypto:      crypto,
@@ -114,7 +131,9 @@ func Generate(mnemonicsPath string, outDir string, password string) (*Result, er
 				return nil, fmt.Errorf("write %s: %w", relPath, err)
 			}
 			result.KeystorePaths = append(result.KeystorePaths, relPath)
+			result.PublicKeys = append(result.PublicKeys, keys)
 		}
+		clear(seed)
 	}
 	if len(result.KeystorePaths) == 0 {
 		return nil, fmt.Errorf("no validator keystores generated from %s", mnemonicsPath)
@@ -123,9 +142,9 @@ func Generate(mnemonicsPath string, outDir string, password string) (*Result, er
 	return result, nil
 }
 
-// ValidatorKeyPath returns the ERC-2334 signing key path used by eth-beacon-genesis.
+// ValidatorKeyPath returns the ERC-2334 signing key path.
 func ValidatorKeyPath(index uint64) string {
-	return fmt.Sprintf("m/12381/3600/%d/0/0", index)
+	return withdrawalKeyPath(index) + "/0"
 }
 
 func loadMnemonicSources(path string) ([]mnemonicSource, error) {

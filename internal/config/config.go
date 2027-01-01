@@ -30,7 +30,7 @@ const (
 	// DefaultFork is the consensus fork activated at genesis.
 	DefaultFork = "gloas"
 
-	// DefaultPresetBase selects the eth-beacon-genesis preset family.
+	// DefaultPresetBase selects the consensus preset.
 	DefaultPresetBase = "mainnet"
 
 	// DefaultValidatorCount is the number of pre-filled validators.
@@ -105,7 +105,7 @@ type ConsensusConfig struct {
 	ForkEpochs ForkEpochs `yaml:"fork_epochs,omitempty"`
 	// BlobSchedule schedules optional blob parameter changes independently of fork versions.
 	BlobSchedule BlobSchedule `yaml:"blob_schedule,omitempty"`
-	// PresetBase selects the consensus preset consumed by eth-beacon-genesis.
+	// PresetBase selects the consensus constants and SSZ dimensions.
 	PresetBase string `yaml:"preset_base"`
 	// Params overrides consensus time parameters by their Beacon config names.
 	Params ConsensusParams `yaml:"params,omitempty"`
