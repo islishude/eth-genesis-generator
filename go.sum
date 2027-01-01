@@ -100,8 +100,8 @@ github.com/ethereum/hid v1.0.1-0.20260421154323-c2ab8d9bf68a h1:eIFUceK3U/z9UV0D
 github.com/ethereum/hid v1.0.1-0.20260421154323-c2ab8d9bf68a/go.mod h1:nABYy4hsKZpuN0mu0uybdjrIOuGb1eE7b1lci/ezUAo=
 github.com/ethpandaops/eth-beacon-genesis v0.0.10 h1:hgWH0OJtl/9HphPhjg7EgENXX4TiKginedx2grpKZ0k=
 github.com/ethpandaops/eth-beacon-genesis v0.0.10/go.mod h1:v1R9wIqDt8/Z18tGagIr1otlIcSLJiZ8q/B3dPCNHAo=
-github.com/ethpandaops/go-eth2-client v0.1.14 h1:ubOE+QyPXE5PfZHv4vNvLHVcUU3XxWFQZ1HwyVdKE2k=
-github.com/ethpandaops/go-eth2-client v0.1.14/go.mod h1:dySpjP7mJmCPROZDh9YG3weyFioPBBjFtSxfLRa5A9M=
+github.com/ethpandaops/go-eth2-client v0.1.15 h1:OfYnAhla7qlX0V/SrmX1uL1DrpqWIGWgy2WGHb2EqQU=
+github.com/ethpandaops/go-eth2-client v0.1.15/go.mod h1:dySpjP7mJmCPROZDh9YG3weyFioPBBjFtSxfLRa5A9M=
 github.com/ferranbt/fastssz v1.0.0 h1:9EXXYsracSqQRBQiHeaVsG/KQeYblPf40hsQPb9Dzk8=
 github.com/ferranbt/fastssz v1.0.0/go.mod h1:Ea3+oeoRGGLGm5shYAeDgu6PGUlcvQhE2fILyD9+tGg=
 github.com/fjl/jsonw v0.1.0 h1:V3MyR79fjLpn/+bMgvegdGUIhoJOzjmqWcKDgcOmY1I=
